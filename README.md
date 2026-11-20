@@ -35,7 +35,7 @@ cd MITRA
 - **Keep your existing data:** copy `talentflow.db` and the `uploads\` folder from your current project
   folder (e.g. `D:\MyJohn`) into the clone, then run `run.ps1`. Zoho and Claude stay connected.
 - **Start empty:** just run `run.ps1`; a new database is created. Then add the Claude key (section 2)
-  and connect Zoho (section 3) in Settings. Optional demo data: `python -m scripts.seed_demo`.
+  and connect Zoho (section 3) in Settings. Optional demo data: `& $env:LOCALAPPDATA\TalentFlow\venv\Scripts\python -m scripts.seed_demo` (macOS/Linux: `.venv/bin/python -m scripts.seed_demo`).
 
 TalentFlow must run on the same computer as the browser you sign in to Zoho with: Zoho's sign-in
 sends you back to `http://localhost:8001/zoho/callback`, which only reaches a TalentFlow on that machine.
