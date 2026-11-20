@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Settings{% endblock %}
+{% macro field(key, label, type='text', placeholder='', help='') -%}
+<label class="f">{{ label }}</label>
+{% if key in secret_keys %}<input type="password" name="{{ key }}" value="{{ '••••••••' if s.get(key) else '' }}" placeholder="{{ placeholder }}" autocomplete="off">
+{% else %}<input type="{{ type }}" name="{{ key }}" value="{{ s.get(key, '') }}" placeholder="{{ placeholder }}">{% endif %}
+{% if help %}<div class="small muted">{{ help|safe }}</div>{% endif %}
+{%- endmacro %}
+{% macro sel(key, label, options) -%}
+<label class="f">{{ label }}</label><select name="{{ key }}">{% for v,l in options %}<option value="{{ v }}" {% if s.get(key) == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+{%- endmacro %}
+{% macro item(t, label, state=None) -%}
+<a href="?tab={{ t }}" class="{{ 'on' if tab == t }}"><span>{{ label }}</span>{% if state is not none %}<span class="dot {{ 'ok' if state else 'off' }}" data-tip="{{ 'Connected' if state else 'Not set up yet' }}"></span>{% endif %}</a>
+{%- endmacro %}
+{% block content %}
+<h1>⚙️ Settings</h1>
+<div class="sub">Connections, preferences and templates — all in one place.</div>
+<div class="settings-wrap">
+  <nav class="subnav">
+    <div class="grp">Connections</div>
+    {{ item('zoho', '🟠 Zoho Recruit', conn.zoho) }}
+    {{ item('ai', '🤖 Claude AI', conn.ai) }}
+    {{ item('linkedin', '🔷 LinkedIn & Microsoft', conn.linkedin) }}
+    {{ item('email', '✉️ Email sending', conn.email) }}
+    <div class="grp">Preferences</div>
+    {{ item('ranking', '🎯 Ranking & scoring') }}
+    {{ item('templates', '📄 Email templates') }}
+    <div class="grp">System</div>
+    {{ item('users', '👤 Users & roles') }}
+    {{ item('log', '📜 Integration log') }}
+  </nav>
+
+  <div>
+  {% if tab == 'zoho' %}<div class="card">{% include "_zoho_panel.html" %}</div>{% endif %}
+
+  {% if tab == 'ai' %}
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=ai">
+    <h2 style="font-size:18px">🤖 Claude AI</h2>
+    <p class="small muted">Powers resume ranking, JD / LinkedIn drafts, outreach emails and online candidate search.</p>
+    {% if conn.ai %}<div class="flash ok small">✅ Connected.</div>{% endif %}
+    <ol class="howto small"><li>Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com → API keys ↗</a>.</li>
+      <li>Paste it below and click <b>Save & test</b>.</li></ol>
+    {{ field('anthropic_api_key', 'API key', placeholder='sk-ant-...') }}
+    {{ field('claude_monthly_budget', 'Monthly budget for the dashboard (USD, 0 = none)', 'number', help='Only for the progress bar below; it never blocks requests. Set a hard limit in the Anthropic Console.') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary" formaction="/settings/test/claude">Save & test</button><button class="btn">Save</button></div>
+  </form>
+
+  {% set ar = s.get('auto_rank') == '1' %}
+  <div class="card" style="max-width:760px">
+    <div class="head" style="margin:0">
+      <div><h2 style="font-size:16px;margin:0">⚡ Auto-ranking</h2>
+        <div class="small muted" style="margin-top:4px">{% if ar %}<b>ON</b> — every resume is ranked by AI the moment it arrives (Zoho sync, webhook, upload, folder import, online search).
+          {% else %}<b>OFF</b> — new resumes wait unranked; nothing is sent to Claude until you click <b>Rank</b> on a job.{% if waiting %} {{ waiting }} resume(s) waiting.{% endif %}{% endif %}</div></div>
+      <form method="post" action="/settings/auto-rank"><input type="hidden" name="on" value="{{ '0' if ar else '1' }}">
+        <button class="switch {{ 'on' if ar }}" role="switch" aria-checked="{{ 'true' if ar else 'false' }}" aria-label="Auto-ranking" data-tip="Click to turn {{ 'off' if ar else 'on' }}"><i></i></button></form>
+    </div>
+  </div>
+
+  <form class="card" method="post" action="/settings/model" style="max-width:760px">
+    <h2 style="font-size:16px">🧠 Ranking model</h2>
+    <p class="small muted" style="margin-top:0">Used for resume ranking and all drafting. Cost per resume is an estimate for a typical resume (≈3,400 tokens in) including the model's thinking.</p>
+    <table>
+      <tr><th></th><th>Model</th><th>Price per 1M tokens (in / out)</th><th>≈ per resume</th><th>≈ per 100 resumes</th></tr>
+      {% for m in models %}
+      <tr>
+        <td><input type="radio" name="claude_model" value="{{ m.id }}" id="m{{ loop.index }}" {% if s.get('claude_model') == m.id %}checked{% endif %}></td>
+        <td><label for="m{{ loop.index }}"><b>{{ m.label }}</b></label>{% if m.note %}<div class="small muted">{{ m.note }}</div>{% endif %}</td>
+        <td class="small">${{ '%g'|format(m.input) }} / ${{ '%g'|format(m.output) }}</td>
+        <td class="small">${{ '%.4f'|format(m.per_resume) }}</td>
+        <td><b>${{ '%.2f'|format(m.per_resume * 100) }}</b></td>
+      </tr>{% endfor %}
+    </table>
+    <label class="f" style="margin-top:14px">Model for “Find candidates online” (needs web search — Haiku can't do it)</label>
+    <select name="claude_search_model" style="max-width:420px">
+      {% for m in search_models %}<option value="{{ m.id }}" {% if s.get('claude_search_model') == m.id %}selected{% endif %}>{{ m.label }} — ${{ '%g'|format(m.input) }} / ${{ '%g'|format(m.output) }}</option>{% endfor %}
+    </select>
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save model</button>
+      <span class="small muted">Changing the model doesn't re-score existing resumes; use “Re-rank everyone” on a job to compare.</span></div>
+  </form>
+
+  {% include "_claude_usage.html" %}
+  {% endif %}
+
+  {% if tab == 'linkedin' %}
+  <form class="card" method="post" action="/settings">
+    <input type="hidden" name="_anchor" value="?tab=linkedin">
+    <h2 style="font-size:18px">🔷 LinkedIn & Microsoft (Copilot Studio / Power Automate)</h2>
+    <ol class="howto small">
+      <li>In <b>Copilot Studio → Flows → New agent flow</b> (or Power Automate) add the trigger <b>When an HTTP request is received</b>.</li>
+      <li>Add <b>LinkedIn V2 → Share an article / Create a share</b> using <code>data.linkedin_post_text</code>.</li>
+      <li>Add <b>HTTP → POST</b> to <code>data.callback_posted_url</code> with header <code>X-API-Key</code> and body <code>{"linkedin_url": "…"}</code>.</li>
+      <li>Paste the flow URL into <b>Job approved → post to LinkedIn</b> and click Test. Full guide: README §4.</li>
+    </ol>
+    {{ field('flow_api_key', 'Secret key flows send back (X-API-Key)', help='Any long random text. Use the same value in your flows.') }}
+    {{ sel('job_post_review_mode', 'Where does a person approve the job post?', [('app','Here in TalentFlow (Approvals page)'),('flow','In Teams (via the review flow below)')]) }}
+    {% set labels = {'job_post.approved':'Job approved → post to LinkedIn (main one)','job_post.review_requested':'Job post needs review → Teams approval','candidate.outreach':'Send candidate emails via Outlook','approval.requested':'Notify approvers in Teams','stage.changed':'Candidate moved stage (optional)'} %}
+    {% for ev, key in event_settings.items() %}
+    <label class="f">{{ labels.get(ev, ev) }}</label>
+    <div class="btns"><input type="text" name="{{ key }}" value="{{ s.get(key, '') }}" placeholder="https://… flow URL" style="flex:1">
+      <button class="btn sm" formaction="/settings/test/{{ ev }}">Test</button></div>
+    {% endfor %}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+  {% endif %}
+
+  {% if tab == 'email' %}
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=email">
+    <h2 style="font-size:18px">✉️ Email sending</h2>
+    <p class="small muted">Used for outreach, interview invites (with calendar attachment) and follow-ups. Alternatively use the Outlook flow on the LinkedIn & Microsoft page — or just log emails and send them yourself.</p>
+    {{ field('company_name', 'Company name (used in emails & job posts)') }}
+    <div class="row"><div>{{ field('smtp_host', 'SMTP server', placeholder='smtp.office365.com') }}</div><div>{{ field('smtp_port', 'Port', 'number') }}</div></div>
+    <div class="row"><div>{{ field('smtp_user', 'Username') }}</div><div>{{ field('smtp_password', 'Password / app password') }}</div></div>
+    {{ field('smtp_from', 'From address', placeholder='careers@yourcompany.com') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+  {% endif %}
+
+  {% if tab == 'ranking' %}
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=ranking">
+    <h2 style="font-size:18px">🎯 Ranking & scoring</h2>
+    <div class="row">
+      <div>{{ field('shortlist_threshold', '"Shortlist everyone ≥" score', 'number') }}</div>
+      <div>{{ sel('ranking_effort', 'Thoroughness', [('low','Quick & cheapest'),('medium','Balanced (recommended)'),('high','Most thorough')]) }}</div>
+    </div>
+    <h3>How much each part counts (%)</h3>
+    <div class="row"><div>{{ field('weight_skills','Skills','number') }}</div><div>{{ field('weight_experience','Experience','number') }}</div></div>
+    <div class="row"><div>{{ field('weight_education','Education','number') }}</div><div>{{ field('weight_domain','Domain','number') }}</div></div>
+    <h3>Advanced</h3>
+    <div class="row"><div>{{ field('claude_model', 'Model') }}</div><div>{{ field('ranking_workers', 'Resumes ranked in parallel', 'number') }}</div></div>
+    {{ field('public_base_url', 'TalentFlow address', help='Used for the Zoho sign-in redirect and flow callbacks (e.g. a tunnel URL).') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+  {% endif %}
+
+  {% if tab == 'templates' %}
+  <div class="card"><h2 style="font-size:18px">📄 Email templates</h2>
+    <p class="small muted">Placeholders: <code>{first_name}</code> <code>{candidate_name}</code> <code>{job_title}</code> <code>{job_location}</code> <code>{company}</code> <code>{recruiter}</code> — interview emails also: <code>{round}</code> <code>{date}</code> <code>{time}</code> <code>{duration}</code> <code>{mode}</code> <code>{meeting_link}</code> <code>{panel}</code></p></div>
+  {% for t in templates_list %}
+  <details class="card" id="t{{ t.id }}" {% if loop.first %}open{% endif %}><summary>{{ t.name }}</summary>
+    <form method="post" action="/settings/templates/{{ t.id }}" style="margin-top:10px">
+      <label class="f">Subject</label><input type="text" name="subject" value="{{ t.subject }}">
+      <label class="f">Body</label><textarea name="body" style="min-height:200px">{{ t.body }}</textarea>
+      <button class="btn primary" style="margin-top:10px">Save template</button>
+    </form></details>
+  {% endfor %}
+  {% endif %}
+
+  {% if tab == 'users' %}
+  <div class="card"><h2 style="font-size:18px">👤 Users & roles</h2>
+    <p class="small muted">Approval chains: JRF and RFA go HR → Finance → CEO; candidate proceed goes to HR; profile review goes to Panel.</p>
+    <table><tr><th>Name</th><th>Email</th><th>Role</th></tr>
+    {% for u in users_list %}<tr><td>{{ u.name }}</td><td>{{ u.email }}</td><td><span class="badge">{{ ROLE_LABELS.get(u.role, u.role) }}</span></td></tr>{% endfor %}</table>
+    <p class="small muted" style="margin-top:10px">Use “Acting as” (bottom-left) to work as any role. This is a single-user local setup — add SSO before sharing it on a network.</p>
+  </div>
+  {% endif %}
+
+  {% if tab == 'log' %}
+  <div class="card"><h2 style="font-size:18px">📜 Integration log (last 40)</h2>
+  {% if events %}<table><tr><th>When</th><th>Dir</th><th>Event</th><th>Status</th><th>Payload / response</th></tr>
+  {% for e in events %}<tr><td class="small muted">{{ e.created_at }}</td><td>{{ e.direction }}</td><td class="small">{{ e.event }}</td><td>{{ status(e.status) }}</td>
+  <td class="small"><details><summary>view</summary><pre class="jd small">{{ e.payload }}</pre>{% if e.response %}<pre class="jd small">{{ e.response }}</pre>{% endif %}</details></td></tr>{% endfor %}</table>
+  {% else %}<div class="muted">No events yet.</div>{% endif %}</div>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

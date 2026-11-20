@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Communications{% endblock %}
+{% block content %}
+<h1>✉️ Communications</h1>
+<div class="sub">Every email sent to candidates and interviewers, and who needs a follow-up.</div>
+{% if followups %}
+<div class="card" style="border-color:#ffd8a8;background:#fff9f0">
+  <h2>↻ Waiting 3+ days for a reply ({{ followups|length }})</h2>
+  <table>{% for f in followups %}<tr><td><a href="/applications/{{ f.id }}"><b>{{ f.name }}</b></a> <span class="small muted">· {{ f.job_title }} · contacted {{ (f.stage_changed_at or f.updated_at)[:10] }}</span></td>
+  <td style="text-align:right"><a class="btn sm primary" href="/applications/{{ f.id }}/email?t=follow_up">Send follow-up</a></td></tr>{% endfor %}</table>
+</div>{% endif %}
+<form method="get" class="btns" style="margin-bottom:12px">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, subject…" style="max-width:320px">
+  <select name="status" style="width:auto"><option value="">Any status</option>{% for v in ['sent','logged','failed'] %}<option {% if f_status == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <button class="btn">Filter</button>
+</form>
+<div class="card">
+{% if rows %}<table><tr><th>When</th><th>Candidate</th><th>To</th><th>Subject</th><th>Via</th><th>Status</th></tr>
+{% for e in rows %}<tr>
+  <td class="small muted" style="white-space:nowrap">{{ e.created_at }}</td>
+  <td>{% if e.aid %}<a href="/applications/{{ e.aid }}">{{ e.name }}</a><div class="small muted">{{ e.job_title }}</div>{% endif %}</td>
+  <td class="small">{{ e.to_email }}</td>
+  <td><details><summary class="small">{{ e.subject }}</summary><pre class="jd small">{{ e.body }}</pre>{% if e.error %}<div class="small" style="color:var(--bad)">{{ e.error }}</div>{% endif %}</details></td>
+  <td class="small">{{ e.channel }}</td><td>{{ status(e.status) }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">No emails yet.</div>{% endif %}
+</div>
+{% endblock %}

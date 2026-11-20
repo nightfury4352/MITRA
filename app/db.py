@@ -1,0 +1,377 @@
+"""SQLite storage layer for TalentFlow."""
+import json
+import os
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_PATH = os.environ.get("TALENTFLOW_DB", os.path.join(BASE_DIR, "talentflow.db"))
+UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+_lock = threading.RLock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT,
+    role TEXT NOT NULL            -- HOD, HR, FINANCE, CEO, RECRUITER, PANEL, ADMIN
+);
+
+CREATE TABLE IF NOT EXISTS requisitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    department TEXT,
+    hod_id INTEGER REFERENCES users(id),
+    min_exp REAL DEFAULT 0,
+    max_exp REAL DEFAULT 0,
+    must_have_skills TEXT,
+    nice_to_have_skills TEXT,
+    headcount INTEGER DEFAULT 1,
+    location TEXT,
+    justification TEXT,
+    -- JRF (filled by HR)
+    role_type TEXT,               -- ONSITE, MIT, CONTRACT
+    budget_min TEXT,
+    budget_max TEXT,
+    jd_text TEXT,
+    hr_id INTEGER REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'draft',
+        -- draft, submitted, jrf_pending, approved, rejected, closed
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requisition_id INTEGER REFERENCES requisitions(id),
+    title TEXT NOT NULL,
+    department TEXT,
+    location TEXT,
+    role_type TEXT,
+    min_exp REAL DEFAULT 0,
+    max_exp REAL DEFAULT 0,
+    must_have_skills TEXT,
+    nice_to_have_skills TEXT,
+    jd_text TEXT,
+    linkedin_post_text TEXT,
+    zoho_job_id TEXT,
+    posting_status TEXT NOT NULL DEFAULT 'draft',
+        -- draft, review_pending, approved, posted, rejected
+    linkedin_url TEXT,
+    status TEXT NOT NULL DEFAULT 'open',   -- open, on_hold, closed
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS candidates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zoho_candidate_id TEXT UNIQUE,
+    name TEXT NOT NULL,
+    email TEXT,
+    phone TEXT,
+    current_title TEXT,
+    current_company TEXT,
+    location TEXT,
+    total_exp REAL,
+    resume_file TEXT,
+    resume_text TEXT,
+    source TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id),
+    job_id INTEGER NOT NULL REFERENCES jobs(id),
+    stage TEXT NOT NULL DEFAULT 'new',
+    rank_status TEXT NOT NULL DEFAULT 'pending',   -- pending (waiting), queued, running, done, error
+    rank_error TEXT,
+    ai_score REAL,
+    ai_recommendation TEXT,
+    ai_summary TEXT,
+    ai_result_json TEXT,
+    ranked_at TEXT,
+    notice_period_days INTEGER,
+    current_ctc TEXT,
+    expected_ctc TEXT,
+    candidate_response TEXT,
+    screening_notes TEXT,
+    rejection_reason TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(candidate_id, job_id)
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL,     -- jrf, job_post, candidate_hr, panel, rfa
+    entity_id INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    approver_role TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',   -- waiting, pending, approved, rejected, skipped
+    comments TEXT,
+    decided_by TEXT,
+    decided_at TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_approvals_entity ON approvals(entity_type, entity_id);
+
+CREATE TABLE IF NOT EXISTS interviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL REFERENCES applications(id),
+    round INTEGER NOT NULL,
+    panel_names TEXT,
+    scheduled_at TEXT,
+    mode TEXT,                      -- online, in_person, phone
+    meeting_link TEXT,
+    rating INTEGER,                 -- 1..5
+    feedback TEXT,
+    result TEXT DEFAULT 'scheduled',-- scheduled, passed, failed, no_show
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rfas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL UNIQUE REFERENCES applications(id),
+    proposed_ctc TEXT,
+    proposed_designation TEXT,
+    proposed_joining_date TEXT,
+    justification TEXT,
+    status TEXT DEFAULT 'pending',  -- pending, approved, rejected
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS offers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL UNIQUE REFERENCES applications(id),
+    ctc TEXT,
+    designation TEXT,
+    joining_date TEXT,
+    status TEXT DEFAULT 'released', -- released, accepted, declined, joined
+    released_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    onboarded_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER REFERENCES applications(id),
+    to_email TEXT,
+    subject TEXT,
+    body TEXT,
+    channel TEXT,                   -- smtp, flow, manual
+    status TEXT,                    -- sent, failed, logged
+    error TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT,
+    entity_id INTEGER,
+    action TEXT,
+    details TEXT,
+    actor TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS flow_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    direction TEXT,                 -- out, in
+    event TEXT,
+    payload TEXT,
+    status TEXT,
+    response TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+DEFAULT_SETTINGS = {
+    "anthropic_api_key": "",
+    "claude_model": "claude-haiku-5-5",          # cheapest by default; switch in Settings → Claude AI
+    "claude_search_model": "claude-sonnet-5-5",  # online search needs a web-search-capable model
+    "ranking_effort": "medium",
+    "claude_monthly_budget": "0",
+    "ranking_workers": "4",
+    "auto_rank": "1",
+    "shortlist_threshold": "70",
+    "weight_skills": "40",
+    "weight_experience": "30",
+    "weight_education": "10",
+    "weight_domain": "20",
+    "company_name": "Our Company",
+    "public_base_url": "http://localhost:8000",
+    # Zoho
+    "zoho_dc": "com",
+    "zoho_client_id": "",
+    "zoho_client_secret": "",
+    "zoho_refresh_token": "",
+    "zoho_webhook_token": "",
+    "zoho_poll_minutes": "2",
+    "zoho_auto_import_jobs": "1",
+    "zoho_last_sync": "",
+    "zoho_last_error": "",
+    "zoho_last_new": "",
+    "zoho_push_status": "0",
+    # Microsoft flows
+    "flow_api_key": "",
+    "flow_url_job_post_review": "",
+    "flow_url_job_post_approved": "",
+    "flow_url_outreach": "",
+    "flow_url_approval_requested": "",
+    "flow_url_stage_changed": "",
+    "job_post_review_mode": "app",   # app = approve inside TalentFlow, flow = Teams approval via flow
+    # SMTP
+    "smtp_host": "",
+    "smtp_port": "587",
+    "smtp_user": "",
+    "smtp_password": "",
+    "smtp_from": "",
+}
+
+DEFAULT_USERS = [
+    ("Priya (HOD - Engineering)", "hod@example.com", "HOD"),
+    ("Rahul (HR Manager)", "hr@example.com", "HR"),
+    ("Anita (Finance)", "finance@example.com", "FINANCE"),
+    ("Vikram (CEO)", "ceo@example.com", "CEO"),
+    ("Sneha (Recruiter)", "recruiter@example.com", "RECRUITER"),
+    ("Arjun (Interview Panel)", "panel@example.com", "PANEL"),
+    ("Admin", "admin@example.com", "ADMIN"),
+]
+
+
+def _connect():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    # Single-file journal: the database lives in OneDrive, and WAL's side files (-wal/-shm) can sync
+    # out of step with the main file. One process uses the DB at a time, so WAL isn't needed.
+    conn.execute("PRAGMA journal_mode = DELETE")
+    return conn
+
+
+_conn = None
+
+
+def conn():
+    global _conn
+    if _conn is None:
+        _conn = _connect()
+    return _conn
+
+
+def close():
+    global _conn
+    with _lock:
+        if _conn is not None:
+            _conn.close()
+            _conn = None
+
+
+@contextmanager
+def tx():
+    with _lock:
+        c = conn()
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+
+
+def init_db():
+    with tx() as c:
+        c.executescript(SCHEMA)
+        for k, v in DEFAULT_SETTINGS.items():
+            c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
+        # one-time switch of the old default (Opus 5.5) to the cheapest model, as the owner asked
+        if not c.execute("SELECT 1 FROM settings WHERE key='model_default_v2'").fetchone():
+            c.execute("UPDATE settings SET value='claude-haiku-5-5' WHERE key='claude_model' AND value='claude-opus-5-5'")
+            c.execute("INSERT INTO settings(key, value) VALUES ('model_default_v2', '1')")
+        if c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+            c.executemany("INSERT INTO users(name, email, role) VALUES (?, ?, ?)", DEFAULT_USERS)
+
+
+def query(sql, params=()):
+    with _lock:
+        return [dict(r) for r in conn().execute(sql, params).fetchall()]
+
+
+def one(sql, params=()):
+    rows = query(sql, params)
+    return rows[0] if rows else None
+
+
+def execute(sql, params=()):
+    with tx() as c:
+        cur = c.execute(sql, params)
+        return cur.lastrowid
+
+
+_cols_cache = {}
+
+
+def _columns(table):
+    if table not in _cols_cache:
+        with _lock:
+            _cols_cache[table] = {r[1] for r in conn().execute(f"PRAGMA table_info({table})").fetchall()}
+    return _cols_cache[table]
+
+
+def insert(table, data: dict):
+    # SQLite's CURRENT_TIMESTAMP default is UTC; store local time so the UI and date maths agree.
+    if "created_at" in _columns(table) and "created_at" not in data:
+        data = dict(data, created_at=now())
+    cols = ", ".join(data.keys())
+    marks = ", ".join("?" for _ in data)
+    return execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", tuple(data.values()))
+
+
+def update(table, row_id, data: dict):
+    if not data:
+        return
+    sets = ", ".join(f"{k} = ?" for k in data)
+    execute(f"UPDATE {table} SET {sets} WHERE id = ?", (*data.values(), row_id))
+
+
+def get_setting(key, default=""):
+    env_val = os.environ.get(key.upper())
+    row = one("SELECT value FROM settings WHERE key = ?", (key,))
+    val = row["value"] if row else None
+    if val:
+        return val
+    return env_val if env_val else default
+
+
+def set_setting(key, value):
+    execute("INSERT INTO settings(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+
+def log(entity_type, entity_id, action, details="", actor="system"):
+    if isinstance(details, (dict, list)):
+        details = json.dumps(details)
+    insert("activity_log", {"entity_type": entity_type, "entity_id": entity_id,
+                            "action": action, "details": details, "actor": actor})
+
+
+def exp_range(mn, mx):
+    """'6–8 yrs', '7+ yrs' or 'not specified' (0/0 means the JD gave no range)."""
+    mn, mx = float(mn or 0), float(mx or 0)
+    if mn <= 0 and mx <= 0:
+        return "experience not specified"
+    if mx <= 0 or mx < mn:
+        return f"{mn:g}+ yrs"
+    return f"{mn:g}–{mx:g} yrs"
+
+
+def now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, rec, stage %}
+{% block title %}Candidates{% endblock %}
+{% block content %}
+<h1>Candidates</h1><div class="sub">Every application across all jobs.</div>
+<form class="btns" method="get" style="margin-bottom:12px">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, title, job…" style="max-width:320px">
+  <select name="stage" style="width:auto"><option value="">All stages</option>{% for s,l in STAGES %}<option value="{{ s }}" {% if f_stage == s %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <button class="btn">Filter</button>
+</form>
+<div class="card">
+{% if rows %}<table><tr><th>Score</th><th>Candidate</th><th>Job</th><th>Match</th><th>Stage</th><th>Updated</th></tr>
+{% for r in rows %}<tr><td>{{ score(r.ai_score) }}</td><td><a href="/applications/{{ r.id }}"><b>{{ r.name }}</b></a><div class="small muted">{{ r.email or '' }}</div></td>
+<td>{{ r.job_title }}</td><td>{{ rec(r.ai_recommendation) }}</td><td>{{ stage(r.stage) }}</td><td class="small muted">{{ r.updated_at }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">No candidates found.</div>{% endif %}
+</div>
+{% endblock %}

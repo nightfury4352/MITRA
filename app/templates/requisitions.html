@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Requisitions{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Requisitions & JRF</h1>
+  <div class="sub">HOD raises a requisition → HR converts it to a JRF (Onsite / MIT / Contract) → HR, Finance and CEO approve → a job opening is created.</div></div>
+  {% if user.role in ('HOD','HR','ADMIN') %}<a class="btn primary" href="/requisitions/new">+ New requisition</a>{% endif %}
+</div>
+<div class="card">
+{% if rows %}
+<table><tr><th>#</th><th>Title</th><th>Department</th><th>Experience</th><th>Type</th><th>Raised by</th><th>Status</th><th>Created</th></tr>
+{% for r in rows %}
+<tr><td>{{ r.id }}</td><td><a href="/requisitions/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.department or '' }}</td>
+<td>{{ r|exp }}</td><td>{{ r.role_type or '-' }}</td><td>{{ r.hod_name or '' }}</td>
+<td>{{ status(r.status) }}</td><td class="small muted">{{ r.created_at }}</td></tr>
+{% endfor %}</table>
+{% else %}<div class="empty">No requisitions yet.</div>{% endif %}
+</div>
+{% endblock %}

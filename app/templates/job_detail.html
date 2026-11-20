@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, rec, stage, status, chain, activity %}
+{% block title %}{{ job.title }}{% endblock %}
+{% block head %}{% if (tab == 'ranked' and counts.queued) or (tab == 'online' and searches and searches[0].status == 'running') %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><a href="/jobs" class="small">← Jobs</a>
+  <h1>{{ job.title }} {{ status(job.status) }}</h1>
+  <div class="sub">{{ job.department or '' }} · {{ job.location or '' }} · {{ job.role_type or '' }} · {{ job|exp }}
+  {% if job.zoho_job_id %}· Zoho #{{ job.zoho_job_id }}{% endif %} {% if job.requisition_id %}· <a href="/requisitions/{{ job.requisition_id }}">JRF #{{ job.requisition_id }}</a>{% endif %}</div></div>
+  <div class="btns">LinkedIn: {{ status(job.posting_status) }} {% if job.linkedin_url %}<a href="{{ job.linkedin_url }}" target="_blank">view post</a>{% endif %}</div>
+</div>
+
+<div class="tabs">
+  <a href="?tab=ranked" class="{% if tab == 'ranked' %}on{% endif %}">⭐ Ranked applicants ({{ counts.total }})</a>
+  <a href="?tab=online" class="{% if tab == 'online' %}on{% endif %}">🔍 Find online</a>
+  <a href="?tab=posting" class="{% if tab == 'posting' %}on{% endif %}">Job post & LinkedIn</a>
+  <a href="?tab=details" class="{% if tab == 'details' %}on{% endif %}">JD & details</a>
+  <a href="?tab=log" class="{% if tab == 'log' %}on{% endif %}">Activity</a>
+</div>
+
+{% if tab == 'ranked' %}
+{% set staff = user.role in ('HR','RECRUITER','ADMIN') %}
+{% set done = counts.done or 0 %}{% set total = counts.total or 0 %}
+<div class="card">
+  <div class="head" style="margin-bottom:8px">
+    <div>
+      {% if counts.queued %}<span class="live">AI is ranking {{ counts.queued }} applicant(s)… page updates by itself</span>
+      {% elif total %}<b>{{ done }} of {{ total }}</b> applicants ranked{% if counts.errors %} · <span style="color:var(--bad)">{{ counts.errors }} failed</span>{% endif %}
+      {% else %}<b>No applicants yet</b>{% endif %}
+      {% if zoho_ok and job.zoho_job_id %} · <span class="small muted">new Zoho applicants arrive automatically</span>{% endif %}
+    </div>
+    {% if staff %}<div class="btns">
+      {% if zoho_ok and job.zoho_job_id %}<form method="post" action="/jobs/{{ job.id }}/zoho-sync"><button class="btn">⟳ Check Zoho now</button></form>{% endif %}
+      <details style="position:relative"><summary class="btn">⬆ Upload resumes</summary>
+        <form method="post" action="/jobs/{{ job.id }}/upload" enctype="multipart/form-data" class="drop" style="position:absolute;right:0;z-index:5;width:340px;margin-top:6px;background:#fff">
+          <input type="file" name="files" multiple accept=".pdf,.docx,.txt" required>
+          <div class="small muted" style="margin:6px 0">PDF / DOCX / TXT — select many at once</div>
+          <button class="btn primary">Upload & rank</button></form></details>
+      <details style="position:relative"><summary class="btn">⋯ More</summary>
+        <div class="card" style="position:absolute;right:0;z-index:5;width:260px;margin-top:6px;padding:10px">
+          <form method="post" action="/jobs/{{ job.id }}/rank"><input type="hidden" name="scope" value="unranked"><button class="btn" style="width:100%;margin-bottom:6px">Rank unranked / failed</button></form>
+          <form method="post" action="/jobs/{{ job.id }}/rank" onsubmit="return confirm('Re-rank every applicant for this job?')"><input type="hidden" name="scope" value="all"><button class="btn" style="width:100%;margin-bottom:6px">Re-rank everyone</button></form>
+          <form method="post" action="/jobs/{{ job.id }}/bulk"><input type="hidden" name="action" value="shortlist_threshold"><button class="btn good" style="width:100%">Shortlist everyone ≥ {{ threshold|int }}</button></form>
+        </div></details>
+    </div>{% endif %}
+  </div>
+  {% if total %}<div class="bar" style="height:6px"><i style="width:{{ (done / total * 100)|round }}%"></i></div>{% endif %}
+  {% if not claude_ok %}<div class="tip" style="margin-top:12px">🤖 AI ranking is off — <a href="/settings?tab=ai">add your Claude API key</a> and every applicant gets a match score.</div>
+  {% elif not auto_on and counts.waiting %}<div class="tip" style="margin-top:12px">⏸ Auto-ranking is switched off, so {{ counts.waiting }} resume(s) are waiting. Use <b>⋯ More → Rank unranked</b>, or <a href="/settings?tab=ai">turn auto-ranking on</a>.</div>{% endif %}
+  {% if zoho_ok and not job.zoho_job_id %}<div class="tip" style="margin-top:12px">🟠 This job isn't linked to a Zoho job opening yet — set the ID on the <a href="?tab=details">JD & details</a> tab.</div>{% endif %}
+</div>
+
+<div class="card">
+  <form method="get" class="btns" style="margin-bottom:6px">
+    <input type="hidden" name="tab" value="ranked">
+    {% for v,l in [('','Everyone'),('strong_match','⭐ Strong'),('good_match','👍 Good'),('possible','🤔 Possible'),('not_a_fit','✖ Not a fit')] %}
+    <button class="btn sm {{ 'primary' if f_rec == v else '' }}" name="rec" value="{{ v }}">{{ l }}</button>{% endfor %}
+    <select name="stage" style="width:auto;margin-left:auto" onchange="this.form.submit()"><option value="">Any stage</option>
+      {% for s,l in STAGES %}<option value="{{ s }}" {% if f_stage == s %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  </form>
+  {% if apps %}
+  <form method="post" action="/jobs/{{ job.id }}/bulk">
+  {% if staff %}<div class="btns small" style="padding:6px">
+    <label><input type="checkbox" onclick="document.querySelectorAll('.ck').forEach(c=>c.checked=this.checked)"> select all</label>
+    <span class="muted">· with selected:</span>
+    <button class="btn sm good" name="action" value="shortlisted">Shortlist</button>
+    <button class="btn sm bad" name="action" value="rejected">Reject</button>
+    <button class="btn sm" name="action" value="on_hold">Hold</button></div>{% endif %}
+  {% for a in apps %}
+  <div class="rank-row">
+    <div>{% if staff %}<input type="checkbox" class="ck" name="app_ids" value="{{ a.id }}">{% endif %}</div>
+    <div>{% if a.ai_score is not none %}<div class="bigscore {% if a.ai_score >= 75 %}s-hi{% elif a.ai_score >= 55 %}s-mid{% else %}s-lo{% endif %}">{{ '%.0f'|format(a.ai_score) }}</div>
+         {% else %}<div class="bigscore" style="background:#eef0f3;color:#adb5bd">{{ '!' if a.rank_status == 'error' else '…' }}</div>{% endif %}</div>
+    <div class="who">
+      <a href="/applications/{{ a.id }}"><b>{{ a.name }}</b></a>
+      {% if a.rank_status == 'done' %}{{ rec(a.ai_recommendation) }}{% endif %} {{ stage(a.stage) }}
+      {% set bits = [] %}{% if a.current_title %}{% set _ = bits.append(a.current_title ~ (' @ ' ~ a.current_company if a.current_company else '')) %}{% endif %}{% if a.total_exp is not none %}{% set _ = bits.append('%g yrs'|format(a.total_exp)) %}{% endif %}{% if a.source %}{% set _ = bits.append(a.source) %}{% endif %}
+      <div class="small muted">{{ bits|join(' · ') }}</div>
+      <div class="why">{% if a.rank_status == 'error' %}<span style="color:var(--bad)">{{ a.rank_error }}</span>{% elif a.rank_status != 'done' %}<span class="muted">Waiting for AI ranking…</span>{% else %}{{ a.ai_summary }}{% endif %}</div>
+    </div>
+    <div class="acts">
+      {% if staff and a.stage in ('new','ranked','on_hold') %}
+      <button class="btn sm good" name="quick" value="shortlisted:{{ a.id }}" title="Shortlist">✓ Shortlist</button>
+      <button class="btn sm bad" name="quick" value="rejected:{{ a.id }}" title="Reject">✕</button>
+      {% endif %}
+      <a class="btn sm" href="/applications/{{ a.id }}">Open</a>
+    </div>
+  </div>
+  {% endfor %}
+  </form>
+  {% else %}<div class="empty">{% if f_rec or f_stage %}Nobody matches this filter.{% else %}No applicants yet. They'll show up here as they apply in Zoho — or upload resumes, or try <a href="?tab=online">🔍 Find online</a>.{% endif %}</div>{% endif %}
+</div>
+{% endif %}
+
+{% if tab == 'posting' %}
+<div class="grid g2">
+  <div class="card">
+    <h2>LinkedIn post</h2>
+    <form method="post" action="/jobs/{{ job.id }}/posting">
+      <textarea name="linkedin_post_text" style="min-height:220px" placeholder="Post text. Leave empty to have your flow use the JD.">{{ job.linkedin_post_text or '' }}</textarea>
+      {% if user.role in ('HR','RECRUITER','ADMIN') %}
+      <div class="btns" style="margin-top:10px">
+        <button class="btn" formaction="/jobs/{{ job.id }}/linkedin-draft">✨ Draft with AI</button>
+        <button class="btn" name="action" value="save">Save</button>
+        {% if job.posting_status in ('draft','rejected') %}<button class="btn primary" name="action" value="submit">Submit for human review</button>{% endif %}
+      </div>
+      <details style="margin-top:14px"><summary class="small">Posted manually? Record the LinkedIn URL</summary>
+        <div class="btns" style="margin-top:8px"><input type="text" name="linkedin_url" placeholder="https://www.linkedin.com/posts/..." style="flex:1">
+        <button class="btn" name="action" value="mark_posted">Mark as posted</button></div></details>
+      {% endif %}
+    </form>
+  </div>
+  <div class="card">
+    <h2>Review & publishing</h2>
+    <p class="small muted">Review mode: <b>{{ 'Teams approval via Copilot Studio / Power Automate flow' if review_mode == 'flow' else 'Approve inside TalentFlow' }}</b>
+      (<a href="/settings?tab=linkedin">change</a>). After approval, TalentFlow calls your <code>job_post.approved</code> flow, which posts to LinkedIn and calls back with the post URL.</p>
+    <div style="margin:10px 0">Status: {{ status(job.posting_status) }}</div>
+    {{ chain(appr_chain, user) }}
+    {% if job.linkedin_url %}<p>Live post: <a href="{{ job.linkedin_url }}" target="_blank">{{ job.linkedin_url }}</a></p>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if tab == 'details' %}
+{% if user.role in ('HR','RECRUITER','ADMIN') %}{% include "_job_form.html" %}{% else %}
+<div class="card"><pre class="jd">{{ job.jd_text }}</pre></div>{% endif %}
+{% endif %}
+
+{% if tab == 'online' %}
+{% set running = searches and searches[0].status == 'running' %}
+<div class="grid g2">
+  <div class="card">
+    <h2>🔍 Search the web for people who fit this job</h2>
+    {% if user.role in ('HR','RECRUITER','ADMIN') %}
+    <form method="post" action="/jobs/{{ job.id }}/source">
+      <label class="f">Anything specific? (optional)</label>
+      <textarea name="instructions" style="min-height:70px" placeholder="e.g. Based in Bengaluru or Pune · fintech background · active on GitHub · currently at a product company"></textarea>
+      <div class="btns" style="margin-top:10px">
+        <select name="max_results" style="width:auto">{% for n in [10,15,20,30] %}<option value="{{ n }}" {% if n == 15 %}selected{% endif %}>Up to {{ n }} people</option>{% endfor %}</select>
+        <button class="btn primary" {% if running or not claude_ok %}disabled{% endif %}>{{ 'Searching…' if running else 'Search online' }}</button>
+      </div>
+      {% if not claude_ok %}<div class="small" style="color:var(--bad);margin-top:6px">Needs your Claude API key — <a href="/settings?tab=ai">add it</a>.</div>{% endif %}
+    </form>
+    {% endif %}
+    {% if running %}<p><span class="live">Searching GitHub, portfolios, public profiles… (1–3 min, page refreshes itself)</span></p>{% endif %}
+    {% if searches and searches[0].status == 'error' %}<div class="flash err small" style="margin-top:10px">Last search failed: {{ searches[0].error }}</div>{% endif %}
+  </div>
+  <div class="card tip" style="margin:0">
+    <b>How it works</b>
+    <ul class="small" style="margin:6px 0 0;padding-left:18px">
+      <li>AI uses web search to find real people with a public professional footprint matching the JD.</li>
+      <li>Each person gets a fit score and the reasons. <b>“Link seen in search”</b> means the URL came straight from a search result.</li>
+      <li>Click <b>Add to job</b> to put them in the ranked list (ranked on their public profile). Upload their resume later for a full ranking.</li>
+      <li>Only public, professional info is used. Check the profile yourself before reaching out.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card">
+  <h2>People found ({{ leads|length }})</h2>
+  {% for l in leads %}
+  <div class="lead {{ 'added' if l.status == 'added' }}">
+    <div class="bigscore {% if (l.match_score or 0) >= 75 %}s-hi{% elif (l.match_score or 0) >= 55 %}s-mid{% else %}s-lo{% endif %}">{{ l.match_score or '–' }}</div>
+    <div>
+      <b>{{ l.name }}</b> <span class="small muted">{{ l.headline }}</span>
+      <div class="small muted">{{ l.location or 'Location unknown' }}{% if l.est_experience %} · ~{{ '%g'|format(l.est_experience) }} yrs{% endif %} · found on {{ l.source_site }}
+        {% if l.link_verified %}<span class="badge b-good">Link seen in search</span>{% else %}<span class="badge b-warn">Check link</span>{% endif %}</div>
+      <div class="small" style="margin-top:4px">{{ l.summary }}</div>
+      <div class="small muted" style="margin-top:2px"><b>Why:</b> {{ l.match_reasons }}</div>
+      {% if l.skills %}<div class="btns" style="margin-top:6px">{% for sk in l.skills.split(', ')[:8] %}<span class="badge">{{ sk }}</span>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="btns" style="flex-direction:column;align-items:stretch">
+      <a class="btn sm" href="{{ l.profile_url }}" target="_blank" rel="noopener noreferrer">View profile ↗</a>
+      {% if l.status == 'added' %}<a class="btn sm" href="/applications/{{ l.application_id }}">Added ✓</a>
+      {% elif user.role in ('HR','RECRUITER','ADMIN') %}
+      <form method="post" action="/leads/{{ l.id }}/add"><button class="btn sm good" style="width:100%">+ Add to job</button></form>
+      <form method="post" action="/leads/{{ l.id }}/dismiss"><button class="btn sm" style="width:100%">Dismiss</button></form>{% endif %}
+    </div>
+  </div>
+  {% else %}<div class="empty">No one found yet — run a search above.</div>{% endfor %}
+</div>
+{% endif %}
+
+{% if tab == 'log' %}<div class="card">{{ activity(log) }}</div>{% endif %}
+{% endblock %}

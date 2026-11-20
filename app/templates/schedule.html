@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Schedule interview{% endblock %}
+{% block content %}
+<a href="/applications/{{ a.id }}" class="small">← {{ a.name }}</a>
+<h1>📅 Schedule interview — {{ a.name }}</h1>
+<div class="sub">{{ a.job_title }}{% if existing %} · rounds so far: {% for i in existing %}R{{ i.round }} {{ i.result }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>
+<form method="post" action="/applications/{{ a.id }}/schedule" class="grid g2">
+  <div class="card">
+    <h2>When & how</h2>
+    <div class="row3">
+      <div><label class="f">Round</label><select name="round">{% for n in [1,2,3] %}<option value="{{ n }}" {% if n == rnd %}selected{% endif %}>Round {{ n }}</option>{% endfor %}</select></div>
+      <div><label class="f">Date</label><input type="date" name="date" required></div>
+      <div><label class="f">Time</label><input type="time" name="time" value="11:00" required></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Duration</label><select name="duration_min">{% for m in [30,45,60,90] %}<option value="{{ m }}" {% if m == 45 %}selected{% endif %}>{{ m }} minutes</option>{% endfor %}</select></div>
+      <div><label class="f">Mode</label><select name="mode"><option value="online">Online (Teams / Meet)</option><option value="in_person">In person</option><option value="phone">Phone</option></select></div>
+    </div>
+    <label class="f">Meeting link or office address</label><input type="text" name="meeting_link" placeholder="https://teams.microsoft.com/l/meetup-join/…">
+    <label class="f">Interviewer names</label><input type="text" name="panel_names" value="{{ last_panel.panel_names if last_panel else '' }}" placeholder="Arjun, Priya">
+    <label class="f">Interviewer emails</label><input type="text" name="panel_emails" value="{{ last_panel.panel_emails if last_panel and last_panel.panel_emails else '' }}" placeholder="arjun@company.com, priya@company.com">
+    <label class="f">Notes for the panel (optional)</label><textarea name="notes" style="min-height:60px"></textarea>
+  </div>
+  <div class="card">
+    <h2>Invites</h2>
+    <label class="f"><input type="checkbox" name="notify_candidate" value="1" {% if a.email %}checked{% else %}disabled{% endif %}> Email the candidate an invite with a calendar attachment {% if not a.email %}<span class="muted">(no email on file)</span>{% endif %}</label>
+    <label class="f"><input type="checkbox" name="notify_panel" value="1" checked> Email the interviewers a brief + calendar invite</label>
+    <label class="f">Send via</label>
+    <select name="channel">
+      <option value="smtp" {% if not smtp_ok %}disabled{% endif %} {% if channel == 'smtp' %}selected{% endif %}>Email (SMTP)</option>
+      <option value="flow" {% if not flow_ok %}disabled{% endif %} {% if channel == 'flow' %}selected{% endif %}>Outlook via flow</option>
+      <option value="manual" {% if channel == 'manual' %}selected{% endif %}>Just log it (I'll send the invite myself)</option>
+    </select>
+    <p class="small muted" style="margin-top:12px">The candidate invite uses the <a href="/settings?tab=templates">“Interview invitation” template</a>, filled with the date, time, link and panel you enter. Preview:</p>
+    <pre class="jd small" style="max-height:220px">{{ preview[1] }}</pre>
+    <button class="btn primary" style="margin-top:14px;font-size:16px;padding:10px 18px">📅 Schedule & send invites</button>
+  </div>
+</form>
+{% endblock %}

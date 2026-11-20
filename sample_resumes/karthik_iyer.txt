@@ -1,0 +1,7 @@
+Karthik Iyer | karthik.iyer@example.com | Chennai
+Software Engineer - 2 years
+Associate Engineer at TCS (2023 - present): maintaining Python scripts and SQL reports for a banking client; learning FastAPI.
+College project: inventory app in Django + SQLite. AWS Cloud Practitioner certified.
+Skills: Python, SQL, Django (academic), Git, Linux
+Education: B.E. ECE, Anna University (2023)
+Notice period: 90 days

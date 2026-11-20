@@ -1,0 +1,9 @@
+Neha Kapoor | neha.k@example.com | Pune
+Python Developer - 3 years
+Data Engineer at RetailSense Analytics (2022 - present)
+- ETL pipelines in Python, Pandas, Airflow; SQL on Snowflake
+- Small Flask APIs to serve reports
+Intern, Infosys (2021) - Java Spring
+Skills: Python, Pandas, Airflow, SQL, Snowflake, Flask, basic AWS S3
+Education: B.Tech IT, Pune University (2021)
+Notice period: 60 days

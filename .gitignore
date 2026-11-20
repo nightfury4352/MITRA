@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+uploads/*
+!uploads/.gitkeep
+.env
+# Raw Claude session export: contains candidates' personal data
+docs/session-history/*.zip

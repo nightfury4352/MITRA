@@ -1,0 +1,10 @@
+Fatima Shaikh | fatima.shaikh@example.com | Hyderabad
+Lead Backend Engineer - 9 years
+Tech Lead at CloudNova (2019 - present)
+- Architected multi-tenant SaaS on AWS (EKS, Aurora PostgreSQL, Kafka) with Python & Go services
+- FastAPI and gRPC services, 99.95% uptime, owned on-call and SRE practices
+- Hired and led a team of 8; drove code review and testing standards (pytest, 85% coverage)
+Senior Engineer at ByteBridge (2015 - 2019): Python/Django, MySQL, Docker, Jenkins
+Skills: Python, FastAPI, Django, Go, SQL, PostgreSQL, AWS (certified Solutions Architect - Associate), Docker, Kubernetes, Kafka, Terraform
+Education: M.Tech Software Systems, BITS Pilani
+Notice period: 60 days
