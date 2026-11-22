@@ -69,6 +69,9 @@ RFA approvals → offer → onboarding).
   `see_ctc`. Write ops: preview → `confirmation_token` (table `copilot_confirmations`, single use, 15 min); approvals from
   chat need `copilot_allow_approvals`=1. Bulk ops: reach_out_top, chase_no_reply, schedule_round. Diagrams artifact:
   https://claude.ai/artifact/BBqGLW36jTLrdnciW3fHE8
+- `app/live.py` + `templates/agent_live.html` — live agent dashboard `/agent/live` (polls read-only `/agent/live.json`
+  every 3 s: status + next-run countdown, animated tiles with +N deltas, funnel, 12 h activity sparkline, live feed,
+  "hours saved" estimate from `live.MINUTES`). Switching the agent ON redirects there.
 - `app/inbox.py` — resume inbox folder: one subfolder per open job, files imported → `_imported`/`_failed`,
   background watcher (`inbox_enabled` default 0); page card on `/agent`, routes `/inbox/settings`, `/inbox/scan`
 - `scripts/make_test_data.py` — 10 JDs + 100 fictional resumes (`--email --phone --pdf --load-jobs`) into `test-data\`

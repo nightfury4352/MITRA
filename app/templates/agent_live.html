@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Agent live{% endblock %}
+{% block content %}
+<style>
+  .lv{--lv-bg:#0f1729;--lv-ink:#e7ecf6;--lv-muted:#93a1bb;--lv-line:#22304d;--lv-on:#3ddc97;--lv-off:#f0a35e;--lv-accent:#7aa2ff;--lv-pop:#ffd166}
+  .lv-hero{background:var(--lv-bg);color:var(--lv-ink);border-radius:14px;padding:20px 22px;display:grid;gap:16px;grid-template-columns:1fr auto;align-items:center}
+  .lv-hero h1{margin:0;font-size:24px;color:var(--lv-ink);display:flex;align-items:center;gap:10px}
+  .lv-sub{color:var(--lv-muted);font-size:13px;margin-top:4px}
+  .lv-dot{width:12px;height:12px;border-radius:50%;background:var(--lv-off);flex:none}
+  .lv-dot.on{background:var(--lv-on);box-shadow:0 0 0 0 rgba(61,220,151,.6);animation:lvpulse 1.8s infinite}
+  @keyframes lvpulse{0%{box-shadow:0 0 0 0 rgba(61,220,151,.55)}70%{box-shadow:0 0 0 12px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}
+  .lv-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .lv-chip{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--lv-line);color:var(--lv-muted)}
+  .lv-chip.on{border-color:rgba(61,220,151,.5);color:var(--lv-on)}
+  .lv-ring{position:relative;width:92px;height:92px}
+  .lv-ring svg{transform:rotate(-90deg)}
+  .lv-ring b{position:absolute;inset:0;display:grid;place-items:center;font:600 18px/1 ui-monospace,Consolas,monospace;color:var(--lv-ink);font-variant-numeric:tabular-nums}
+  .lv-ring small{position:absolute;left:0;right:0;bottom:-18px;text-align:center;font-size:11px;color:var(--lv-muted)}
+  .lv-hero-right{display:flex;gap:18px;align-items:center}
+  .lv-saved{text-align:right}
+  .lv-saved .big{font:700 34px/1 ui-monospace,Consolas,monospace;color:var(--lv-pop);font-variant-numeric:tabular-nums}
+  .lv-saved .lab{font-size:12px;color:var(--lv-muted);margin-top:4px}
+  .lv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:14px}
+  .lv-tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 14px 12px;position:relative;overflow:hidden;min-width:0}
+  .lv-tile .k{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:6px}
+  .lv-tile .v{font:700 30px/1.1 ui-monospace,Consolas,monospace;margin-top:6px;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .lv-tile .s{font-size:12px;color:var(--muted);margin-top:2px;min-height:16px}
+  .lv-tile.flash{animation:lvflash 1.2s ease-out}
+  @keyframes lvflash{0%{background:var(--brand-soft);border-color:var(--brand)}100%{background:var(--panel);border-color:var(--line)}}
+  .lv-delta{position:absolute;right:10px;top:10px;font:600 12px ui-monospace,Consolas,monospace;color:var(--good);opacity:0;transform:translateY(6px)}
+  .lv-delta.show{animation:lvdelta 2.2s ease-out}
+  @keyframes lvdelta{0%{opacity:0;transform:translateY(6px)}15%{opacity:1;transform:translateY(0)}75%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
+  .lv-tile.warn .v{color:var(--warn)}
+  .lv-cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;margin-top:14px}
+  @media (max-width:900px){.lv-cols{grid-template-columns:1fr}.lv-hero{grid-template-columns:1fr}.lv-saved{text-align:left}}
+  .lv-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+  .lv-card h2{font-size:15px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:baseline}
+  .lv-card h2 span{font-size:12px;color:var(--muted);font-weight:400}
+  .lv-f{display:grid;grid-template-columns:110px 1fr 46px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+  .lv-bar{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}
+  .lv-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--brand),#7aa2ff);border-radius:6px;transition:width 1s cubic-bezier(.2,.8,.2,1)}
+  .lv-f b{text-align:right;font:600 13px ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .lv-spark{width:100%;height:90px;display:block}
+  .lv-feed{list-style:none;margin:0;padding:0;max-height:520px;overflow:auto}
+  .lv-feed li{display:grid;grid-template-columns:26px 1fr auto;gap:8px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:13px;align-items:start}
+  .lv-feed li.new{animation:lvin .9s ease-out}
+  @keyframes lvin{0%{opacity:0;transform:translateY(-8px);background:var(--brand-soft)}100%{opacity:1;transform:none;background:transparent}}
+  .lv-feed .t{color:var(--muted);font:12px ui-monospace,Consolas,monospace;white-space:nowrap}
+  .lv-feed .who{font-weight:600}
+  .lv-feed .meta{color:var(--muted);font-size:12px}
+  .lv-tag{font-size:10px;padding:1px 6px;border-radius:4px;background:var(--brand-soft);color:var(--brand);margin-left:4px;vertical-align:1px}
+  .lv-q{display:flex;gap:10px;align-items:center;font-size:13px;margin-top:8px}
+  .lv-q .lv-bar{flex:1}
+  .lv-q .lv-bar i{background:linear-gradient(90deg,var(--good),#3ddc97)}
+  .lv-btns{display:flex;gap:8px;flex-wrap:wrap}
+  .lv-hero .btn{background:transparent;color:var(--lv-ink);border-color:var(--lv-line)}
+  .lv-hero .btn.primary{background:var(--lv-accent);border-color:var(--lv-accent);color:#0f1729}
+  .lv-stale{font-size:12px;color:var(--lv-off);margin-top:6px}
+  @media (prefers-reduced-motion:reduce){.lv *{animation:none!important;transition:none!important}}
+</style>
+
+<div class="lv">
+  <div class="lv-hero">
+    <div>
+      <h1><span class="lv-dot" id="dot"></span><span id="title">MITRA Agent</span></h1>
+      <div class="lv-sub" id="sub">Loading…</div>
+      <div class="lv-chips" id="chips"></div>
+      <div class="lv-btns" style="margin-top:12px">
+        {% if user.role in ('HR','ADMIN') %}<form method="post" action="/agent/switch" id="switchForm"><input type="hidden" name="on" id="switchVal" value="1"><input type="hidden" name="next" value="/agent/live"><button class="btn primary" id="switchBtn">Switch on</button></form>
+        <form method="post" action="/agent/run"><input type="hidden" name="next" value="/agent/live"><button class="btn" id="runBtn">▶ Run now</button></form>{% endif %}
+        <a class="btn" href="/agent">Agent settings</a>
+      </div>
+      <div class="lv-stale" id="stale" hidden>Connection lost — retrying…</div>
+    </div>
+    <div class="lv-hero-right">
+      <div class="lv-ring" title="Time to the next agent run">
+        <svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="40" fill="none" stroke="#22304d" stroke-width="7"/>
+          <circle id="ring" cx="46" cy="46" r="40" fill="none" stroke="#3ddc97" stroke-width="7" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"/></svg>
+        <b id="count">–:––</b><small>next run</small>
+      </div>
+      <div class="lv-saved"><div class="big" id="saved">0.0</div><div class="lab">hours of recruiter work saved today<br><span id="savedTotal">0</span> h in total (estimate)</div></div>
+    </div>
+  </div>
+
+  <div class="lv-grid" id="tiles"></div>
+
+  <div class="lv-cols">
+    <div style="display:grid;gap:14px;align-content:start;min-width:0">
+      <div class="lv-card"><h2>Pipeline <span>open jobs, live</span></h2><div id="funnel"></div></div>
+      <div class="lv-card"><h2>Activity <span>actions per hour, last 12 h</span></h2>
+        <svg class="lv-spark" id="spark" viewBox="0 0 600 90" preserveAspectRatio="none" role="img" aria-label="Activity per hour"></svg>
+        <div class="lv-q"><span style="min-width:150px">Ranking queue <b id="qn">0</b></span><div class="lv-bar"><i id="qbar"></i></div><span class="small muted" id="qtxt"></span></div>
+      </div>
+    </div>
+    <div class="lv-card"><h2>Live feed <span id="feedInfo">updates every 3 s</span></h2><ul class="lv-feed" id="feed"></ul></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const TILES = [
+    ["imported", "Resumes in today", d => d.today.resume_imported, d => d.live.inbox_waiting ? d.live.inbox_waiting + " waiting in the inbox" : "from inbox & Zoho"],
+    ["ranked", "Ranked today", d => d.today.ranked, d => d.live.queue ? d.live.queue + " in the queue" : (d.live.waiting_rank ? d.live.waiting_rank + " waiting" : "queue empty")],
+    ["strong", "Strong matches", d => d.live.strong, d => "open jobs, active"],
+    ["outreach", "Contacted today", d => d.today.outreach_email + d.today.follow_up, d => d.today.follow_up ? d.today.follow_up + " follow-ups" : "outreach emails"],
+    ["wa", "WhatsApp messages", d => d.today.whatsapp_out + d.today.whatsapp_in, d => d.live.wa_active + " chats active" + (d.live.wa_human ? ", " + d.live.wa_human + " with a recruiter" : "")],
+    ["iv", "Interviews booked", d => d.today.interview_booked, d => d.live.interviews_upcoming + " upcoming"],
+    ["appr", "Approvals waiting", d => d.live.approvals, d => d.live.approvals ? "oldest " + Math.round(d.live.approvals_oldest_h) + " h" : "all clear", d => d.live.approvals_oldest_h > 24],
+    ["acts", "Agent actions today", d => d.agent_actions_today, d => d.live.needs_person ? d.live.needs_person + " need a person" : "nothing blocked", d => d.live.needs_person > 0],
+    ["offers", "Offers released", d => d.total.offer_released, d => d.today.offer_released ? "+" + d.today.offer_released + " today" : "in total"],
+  ];
+  const $ = id => document.getElementById(id);
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const shown = {};      // current displayed values
+  let first = true, seen = new Set(), nextIn = null, interval = 300, timer = null;
+
+  // tiles
+  $("tiles").innerHTML = TILES.map(([k, label]) =>
+    `<div class="lv-tile" id="t-${k}"><div class="k"><span>${label}</span></div><div class="v" id="v-${k}">0</div><div class="s" id="s-${k}"></div><span class="lv-delta" id="d-${k}"></span></div>`).join("");
+
+  function tween(el, from, to, dec) {
+    if (reduce || from === to) { el.textContent = fmt(to, dec); return; }
+    const t0 = performance.now(), dur = 900;
+    (function step(t) {
+      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(from + (to - from) * e, dec);
+      if (p < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+  const fmt = (v, dec) => dec ? v.toFixed(dec) : Math.round(v).toLocaleString("en-IN");
+  function setNum(key, el, val, dec, tile, deltaEl) {
+    const old = shown[key];
+    shown[key] = val;
+    if (old === undefined) { tween(el, 0, val, dec); return; }
+    if (old !== val) {
+      tween(el, old, val, dec);
+      if (tile && !first && val > old) {
+        tile.classList.remove("flash"); void tile.offsetWidth; tile.classList.add("flash");
+        if (deltaEl) { deltaEl.textContent = "+" + fmt(val - old, dec); deltaEl.classList.remove("show"); void deltaEl.offsetWidth; deltaEl.classList.add("show"); }
+      }
+    }
+  }
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+  function render(d) {
+    const a = d.agent;
+    $("dot").className = "lv-dot" + (a.on ? " on" : "");
+    $("title").textContent = a.on ? "MITRA Agent is working" : "MITRA Agent is off";
+    $("sub").textContent = a.on ? `Checks every ${a.interval_min} min` + (a.last_run ? ` · last run ${a.last_run.slice(11, 16)}` : "") + ` · ${d.live.open_jobs} open jobs · ${d.live.candidates} candidates`
+                                : "Switch it on to let the agent run the hiring flow. Everything else below keeps updating.";
+    const chips = [["Agent", a.on], ["Auto-ranking", a.auto_rank], ["Resume inbox", a.inbox], ["Auto outreach", a.outreach], ["WhatsApp bot", a.whatsapp]];
+    $("chips").innerHTML = chips.map(([n, on]) => `<span class="lv-chip ${on ? "on" : ""}">${on ? "●" : "○"} ${n}</span>`).join("");
+    const sv = $("switchVal"), sb = $("switchBtn"), rb = $("runBtn");
+    if (sv) { sv.value = a.on ? "0" : "1"; sb.textContent = a.on ? "Switch off" : "Switch on"; sb.className = a.on ? "btn" : "btn primary"; }
+    if (rb) rb.disabled = !a.on;
+    interval = a.interval_min * 60; nextIn = a.on ? a.next_run_in : null;
+
+    setNum("saved", $("saved"), d.hours_saved_today, 1);
+    $("savedTotal").textContent = d.hours_saved_total.toFixed(1);
+    TILES.forEach(([k, , val, sub, warn]) => {
+      setNum(k, $("v-" + k), val(d), 0, $("t-" + k), $("d-" + k));
+      $("s-" + k).textContent = sub(d);
+      $("t-" + k).classList.toggle("warn", !!(warn && warn(d)));
+    });
+
+    const max = Math.max(1, ...d.funnel.map(f => f.n));
+    if (!$("funnel").children.length)
+      $("funnel").innerHTML = d.funnel.map((f, i) => `<div class="lv-f"><span>${esc(f.label)}</span><div class="lv-bar"><i id="fb${i}"></i></div><b id="fn${i}">0</b></div>`).join("");
+    d.funnel.forEach((f, i) => { $("fb" + i).style.width = (f.n / max * 100) + "%"; setNum("f" + i, $("fn" + i), f.n, 0); });
+
+    const h = d.hourly, hm = Math.max(4, ...h.map(x => x.n)), W = 600, H = 90, step = W / (h.length - 1);
+    const pts = h.map((x, i) => [i * step, H - 14 - (x.n / hm) * (H - 26)]);
+    const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+    const last = pts[pts.length - 1];
+    $("spark").innerHTML =
+      `<defs><linearGradient id="lvg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b5bdb" stop-opacity=".28"/><stop offset="1" stop-color="#3b5bdb" stop-opacity="0"/></linearGradient></defs>` +
+      [0.33, 0.66].map(f => `<line x1="0" x2="${W}" y1="${(H - 14) * f}" y2="${(H - 14) * f}" stroke="#e4e7ec" stroke-width="1"/>`).join("") +
+      `<path d="${line} L ${W} ${H - 14} L 0 ${H - 14} Z" fill="url(#lvg)"/><path d="${line}" fill="none" stroke="#3b5bdb" stroke-width="2.2" vector-effect="non-scaling-stroke"/>` +
+      `<circle cx="${last[0]}" cy="${last[1]}" r="4" fill="#3b5bdb"/>` +
+      `<text x="2" y="${H - 2}" font-size="10" fill="#6b7280">${h[0].h}</text><text x="${W - 2}" y="${H - 2}" font-size="10" fill="#6b7280" text-anchor="end">now · ${h[h.length - 1].n}/h</text>`;
+
+    const q = d.live.queue, total = q + d.today.ranked;
+    setNum("q", $("qn"), q, 0);
+    $("qbar").style.width = (total ? (d.today.ranked / total * 100) : 0) + "%";
+    $("qtxt").textContent = d.live.ranking_now ? "ranking now…" : (q ? "waiting for the engine" : "idle");
+
+    const feed = $("feed");
+    const html = d.feed.map(f => `<li class="${!first && !seen.has(f.id) ? "new" : ""}"><span>${f.icon}</span>
+        <div><div>${f.who ? `<span class="who">${esc(f.who)}</span> · ` : ""}${esc(f.text)}${f.agent ? '<span class="lv-tag">auto</span>' : ""}</div>
+        ${f.job ? `<div class="meta">${esc(f.job)}</div>` : ""}</div><span class="t">${esc((f.at || "").slice(11, 16))}</span></li>`).join("");
+    feed.innerHTML = html || '<li><span>🕊️</span><div class="meta">Nothing yet. Drop resumes into the inbox or switch the agent on.</div><span></span></li>';
+    d.feed.forEach(f => seen.add(f.id));
+    first = false;
+  }
+
+  function tick() {
+    if (nextIn === null) { $("count").textContent = "off"; $("ring").style.strokeDashoffset = 251.3; return; }
+    nextIn = Math.max(0, nextIn - 1);
+    const m = Math.floor(nextIn / 60), s = nextIn % 60;
+    $("count").textContent = nextIn ? `${m}:${String(s).padStart(2, "0")}` : "now";
+    $("ring").style.strokeDashoffset = 251.3 * (nextIn / interval);
+  }
+
+  async function poll() {
+    try {
+      const r = await fetch("/agent/live.json", {cache: "no-store"});
+      if (!r.ok) throw new Error(r.status);
+      render(await r.json());
+      $("stale").hidden = true;
+    } catch (e) { $("stale").hidden = false; }
+  }
+  poll(); setInterval(poll, 3000); setInterval(tick, 1000);
+})();
+</script>
+{% endblock %}

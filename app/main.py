@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 
-from . import access, agent, claude_usage, copilot_api, db, documents, engage, flows, inbox, local_llm, models_catalog, mailer, ranking, resume_parser, sourcing, whatsapp, workflow as wf, zoho  # noqa: E402
+from . import access, agent, claude_usage, copilot_api, db, documents, engage, flows, inbox, live, local_llm, models_catalog, mailer, ranking, resume_parser, sourcing, whatsapp, workflow as wf, zoho  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(title="MITRA")
@@ -816,25 +816,40 @@ def agent_preview(request: Request):
 
 
 @app.post("/agent/run")
-def agent_run(request: Request):
+def agent_run(request: Request, next: str = Form("")):
     user = current_user(request)
     require(user, "HR")
+    dest = "/agent/live" if next == "/agent/live" else "/agent"
     if not agent.enabled():
-        return back("/agent", err="Switch the agent on first.")
+        return back(dest, err="Switch the agent on first.")
     res = agent.run_once()
     if res.get("busy"):
-        return back("/agent", err="The agent is already running.")
+        return back(dest, err="The agent is already running.")
     done = sum(i["status"] == "done" for i in res["items"])
-    return back("/agent", f"Agent ran: {done} action(s) done.")
+    return back(dest, f"Agent ran: {done} action(s) done.")
 
 
 @app.post("/agent/switch")
-def agent_switch(request: Request, on: str = Form(...)):
+def agent_switch(request: Request, on: str = Form(...), next: str = Form("")):
     user = current_user(request)
     require(user, "HR")
     db.set_setting("agent_enabled", "1" if on == "1" else "0")
     db.log("system", 0, "agent_" + ("on" if on == "1" else "off"), "", actor(user))
-    return back("/agent", "MITRA Agent is ON — it checks every few minutes." if on == "1" else "MITRA Agent is OFF.")
+    if on == "1":  # switching on opens the live dashboard
+        return back("/agent/live", "MITRA Agent is ON — watch it work here.")
+    return back("/agent/live" if next == "/agent/live" else "/agent", "MITRA Agent is OFF.")
+
+
+@app.get("/agent/live", response_class=HTMLResponse)
+def agent_live(request: Request):
+    return render(request, "agent_live.html")
+
+
+@app.get("/agent/live.json")
+def agent_live_json(request: Request):
+    """Read-only numbers for the live dashboard (polled every 3 s)."""
+    current_user(request)
+    return JSONResponse(live.stats(), headers={"Cache-Control": "no-store"})
 
 
 @app.post("/agent/settings")

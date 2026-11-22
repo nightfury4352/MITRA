@@ -24,6 +24,7 @@
       {{ nav("/communications", "✉️", "Communications", path) }}
       <div class="sec">Workflow</div>
       <a href="/agent" class="{% if path.startswith('/agent') %}on{% endif %}"><span><i>🤖</i>MITRA Agent</span><span class="pill {{ 'ok' if agent_on else 'off' }}">{{ 'ON' if agent_on else 'OFF' }}</span></a>
+      {{ nav("/agent/live", "📈", "Agent live", path) }}
       {{ nav("/requisitions", "📝", "Requisitions (JRF)", path) }}
       <a href="/approvals" class="{% if path.startswith('/approvals') %}on{% endif %}"><span><i>✅</i>Approvals</span>{% if pending_count %}<span class="pill">{{ pending_count }}</span>{% endif %}</a>
       {{ nav("/offers", "🎉", "Offers & onboarding", path) }}

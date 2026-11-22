@@ -227,6 +227,11 @@ While ON it checks every few minutes and, step by step (each step can be switche
 
 It never approves or rejects anything. The document checklist and timings are on the same page.
 
+**Live dashboard:** sidebar → **📈 Agent live** (`/agent/live`) — opens automatically when you switch the agent ON.
+It refreshes every 3 seconds: agent status and a countdown to its next run, today's numbers (resumes in, ranked,
+contacted, WhatsApp, interviews, approvals waiting, agent actions) that count up with a “+N” when they change, the
+pipeline funnel, activity per hour, a live feed, and an estimate of recruiter hours saved.
+
 **Outreach after ranking (OFF by default):** tick *After ranking: shortlist … and send the outreach email*. Everyone
 ranked at or above the shortlist score (Settings → Ranking, default 70) is shortlisted and gets the **Outreach** email
 template (max 20 per run, adjustable), then moves to *Contacted*. Never twice for the same application. The extra
