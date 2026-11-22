@@ -1,0 +1,2108 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "MITRA Copilot API",
+    "version": "2.0",
+    "description": "Recruitment operations for the MITRA Teams agent. Relay the 'say' field. For actions, always show the preview and ask before calling again with confirmation_token."
+  },
+  "host": "your-mitra-address.example",
+  "basePath": "/api/copilot/v1",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "securityDefinitions": {
+    "apiKey": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "X-API-Key"
+    }
+  },
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/me": {
+      "get": {
+        "operationId": "get_my_access",
+        "summary": "What can I do?",
+        "description": "The caller's role, permissions, departments and approval limit.",
+        "parameters": [
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/briefing": {
+      "get": {
+        "operationId": "get_briefing",
+        "summary": "What needs my attention",
+        "description": "Approvals waiting for the caller (oldest first), strong matches not contacted, today's / tomorrow's interviews, overdue follow-ups and the last 24 h progress — scoped to the caller's access.",
+        "parameters": [
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "get": {
+        "operationId": "find_jobs",
+        "summary": "Find open jobs",
+        "description": "Open jobs with pipeline numbers. q = words from the title.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "type": "string",
+            "required": false,
+            "description": "Words from the job title"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/top-candidates": {
+      "get": {
+        "operationId": "get_top_candidates",
+        "summary": "Top candidates for a job",
+        "description": "Best-ranked candidates with matched skills and the main gap.",
+        "parameters": [
+          {
+            "name": "job",
+            "in": "query",
+            "type": "string",
+            "required": true,
+            "description": "Job id or words from the title"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "required": false,
+            "description": "How many (default 5, max 10)"
+          },
+          {
+            "name": "include_contacted",
+            "in": "query",
+            "type": "boolean",
+            "required": false,
+            "description": "Also include candidates already contacted"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/candidates": {
+      "get": {
+        "operationId": "find_candidates",
+        "summary": "Find a candidate",
+        "description": "Search by name, email, current title or a skill in the resume.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "type": "string",
+            "required": true,
+            "description": "Name, email, title or skill"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "required": false,
+            "description": "Max results"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{application_id}": {
+      "get": {
+        "operationId": "get_candidate",
+        "summary": "Candidate details",
+        "description": "Score with reasons, stage, next step, interviews, recent activity; CTC only for people allowed to see it. Panel members see candidates they interview.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Application id (from another answer)"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/source": {
+      "get": {
+        "operationId": "get_search_results",
+        "summary": "Online search results",
+        "description": "Status and best people of the latest online search for a job.",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Job id (from find_jobs / get_top_candidates)"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "source_candidates",
+        "summary": "Find candidates online",
+        "description": "Starts a web search (Claude or Ollama, see Settings). People scoring at or above auto_add_min_score (default: the shortlist score) are added to the job and ranked. Runs in the background — read results with get_search_results.",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Job id (from find_jobs / get_top_candidates)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "instructions": {
+                  "type": "string",
+                  "description": "Hints such as city, industry, companies"
+                },
+                "max_results": {
+                  "type": "integer",
+                  "description": "5-30, default 15"
+                },
+                "auto_add_min_score": {
+                  "type": "number",
+                  "description": "Add people at or above this score (0 = don't add)"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requisitions": {
+      "post": {
+        "operationId": "raise_requisition",
+        "summary": "Raise a requisition",
+        "description": "A HOD or HR asks for a position. The preview lists what's missing (MPP code…); confirmed → submitted to HR, the agent raises the JRF. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Role title"
+                },
+                "headcount": {
+                  "type": "integer",
+                  "description": "How many people"
+                },
+                "department": {
+                  "type": "string",
+                  "description": "Defaults to the caller's department"
+                },
+                "location": {
+                  "type": "string",
+                  "description": ""
+                },
+                "min_exp": {
+                  "type": "number",
+                  "description": "Years"
+                },
+                "max_exp": {
+                  "type": "number",
+                  "description": "Years"
+                },
+                "must_have_skills": {
+                  "type": "string",
+                  "description": "Comma-separated"
+                },
+                "nice_to_have_skills": {
+                  "type": "string",
+                  "description": "Comma-separated"
+                },
+                "justification": {
+                  "type": "string",
+                  "description": "Why the role is needed"
+                },
+                "mpp_code": {
+                  "type": "string",
+                  "description": "Manpower plan code"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              },
+              "required": [
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/publish": {
+      "post": {
+        "operationId": "publish_job",
+        "summary": "Publish a job",
+        "description": "Drafts the LinkedIn post (preview), then sends it for review — or, when the caller is the reviewer (HR), approves it so the LinkedIn flow posts it. Prepares the resume inbox folder. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Job id (from find_jobs / get_top_candidates)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{application_id}/reach-out": {
+      "post": {
+        "operationId": "reach_out",
+        "summary": "Reach out to one candidate",
+        "description": "Preview of the outreach email → shortlist, send, Contacted, optional WhatsApp opt-in. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Application id (from another answer)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "whatsapp": {
+                  "type": "boolean",
+                  "description": "Also send the WhatsApp opt-in"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/reach-out-top": {
+      "post": {
+        "operationId": "reach_out_top",
+        "summary": "Reach out to the top N",
+        "description": "The best not-yet-contacted candidates of a job (score ≥ min_score) in one go: one preview, then emails + WhatsApp opt-ins. Leave people out with exclude. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Job id (from find_jobs / get_top_candidates)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "description": "How many (default 5, max 20)"
+                },
+                "min_score": {
+                  "type": "number",
+                  "description": "Default: shortlist score"
+                },
+                "whatsapp": {
+                  "type": "boolean",
+                  "description": "Start WhatsApp too (default true)"
+                },
+                "exclude": {
+                  "type": "string",
+                  "description": "Names or ids to leave out, comma-separated"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/follow-ups": {
+      "post": {
+        "operationId": "chase_no_reply",
+        "summary": "Chase candidates who haven't replied",
+        "description": "Everyone contacted more than `days` ago with no reply (max 2 follow-ups each): follow-up email + WhatsApp nudge. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "days": {
+                  "type": "integer",
+                  "description": "Default 3"
+                },
+                "job": {
+                  "type": "string",
+                  "description": "Limit to one job (id or title words)"
+                },
+                "whatsapp": {
+                  "type": "boolean",
+                  "description": "Default true"
+                },
+                "exclude": {
+                  "type": "string",
+                  "description": "Names or ids to leave out"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{application_id}/interview": {
+      "post": {
+        "operationId": "schedule_interview",
+        "summary": "Schedule one interview",
+        "description": "Without `when`: 3 free slots to choose from. With `when`: preview → booked + calendar invite. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Application id (from another answer)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "when": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD HH:MM"
+                },
+                "round": {
+                  "type": "integer",
+                  "description": "1-3 (default: next round)"
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "online, in_person or phone"
+                },
+                "panel_emails": {
+                  "type": "string",
+                  "description": "Comma-separated"
+                },
+                "meeting_link": {
+                  "type": "string",
+                  "description": "Teams / Meet link"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/schedule-round": {
+      "post": {
+        "operationId": "schedule_round",
+        "summary": "Schedule a whole round",
+        "description": "Everyone in the job ready for their next interview: WhatsApp candidates pick a slot themselves, the others are booked into the next free slots with invites. Candidates still before interviews are reported, not moved. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Job id (from find_jobs / get_top_candidates)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "exclude": {
+                  "type": "string",
+                  "description": "Names or ids to leave out"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{application_id}/interview-result": {
+      "post": {
+        "operationId": "record_interview_result",
+        "summary": "Record an interview result",
+        "description": "passed → next round set up (WhatsApp slots) or, after round 3, HR discussion + document request; failed / no-show → Rejected. Panel members only for their own interviews. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Application id (from another answer)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "string",
+                  "description": "passed, failed or no_show"
+                },
+                "rating": {
+                  "type": "integer",
+                  "description": "1-5"
+                },
+                "feedback": {
+                  "type": "string",
+                  "description": ""
+                },
+                "round": {
+                  "type": "integer",
+                  "description": "Default: the booked interview"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              },
+              "required": [
+                "result"
+              ]
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{application_id}/selection": {
+      "post": {
+        "operationId": "selection_terms",
+        "summary": "Record selection terms",
+        "description": "Agreed CTC, designation, joining date. Raises the RFA now if every document is verified; otherwise the agent raises it once HR verifies them. Shows whether Finance's limit makes Finance the final approver. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Application id (from another answer)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ctc": {
+                  "type": "string",
+                  "description": "e.g. 18 LPA"
+                },
+                "designation": {
+                  "type": "string",
+                  "description": ""
+                },
+                "joining_date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "HR discussion notes"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              },
+              "required": [
+                "ctc"
+              ]
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{application_id}/stage": {
+      "post": {
+        "operationId": "update_stage",
+        "summary": "Shortlist, hold or reject",
+        "description": "shortlisted, on_hold, rejected (reason required) or withdrawn. No email to the candidate. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Application id (from another answer)"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string",
+                  "description": "shortlisted, on_hold, rejected or withdrawn"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Required to reject"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              },
+              "required": [
+                "stage"
+              ]
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approvals/{approval_id}/decision": {
+      "post": {
+        "operationId": "decide_approval",
+        "summary": "Explain or decide an approval",
+        "description": "No decision: explains it (level, waiting time, what happens next). approve/reject: preview → confirm. Only the pending level's role; needs the 'Allow approving from chat' switch; Finance's approval limit can make it final. Two steps: the first call returns a preview and confirmation_token; show it, ask the user, and call again with the token only after they agree.",
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Approval id from the briefing"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "description": "approve or reject"
+                },
+                "comments": {
+                  "type": "string",
+                  "description": "Required to reject"
+                },
+                "confirmation_token": {
+                  "type": "string",
+                  "description": "From the preview — send only after the user said yes"
+                }
+              }
+            }
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

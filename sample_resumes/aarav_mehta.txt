@@ -1,0 +1,11 @@
+Aarav Mehta | aarav.mehta@example.com | +91 98450 11111 | Bengaluru
+Senior Software Engineer - 6 years experience
+Current: Senior Backend Engineer at FinPay Technologies (2021 - present)
+- Built payment reconciliation microservices in Python (FastAPI) and PostgreSQL handling 2M txns/day
+- Led migration from monolith to AWS (ECS, Lambda, RDS, SQS); cut infra cost by 30%
+- Designed REST APIs and async workers (Celery, Redis); mentored 4 engineers
+Previous: Software Engineer at CodeCraft Solutions (2018 - 2021)
+- Django web apps, SQL query optimisation, CI/CD with GitHub Actions, Docker
+Skills: Python, FastAPI, Django, SQL, PostgreSQL, AWS, Docker, Kubernetes (basic), Redis, Celery, Git
+Education: B.E. Computer Science, VTU (2018)
+Notice period: 30 days

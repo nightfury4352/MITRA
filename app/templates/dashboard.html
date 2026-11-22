@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, rec, status, activity as activity_list %}
+{% block title %}Dashboard{% endblock %}
+{% block head %}{% if d.k.in_ranking %}<meta http-equiv="refresh" content="20">{% endif %}{% endblock %}
+{% block content %}
+{% set k = d.k %}
+<div class="head">
+  <div><h1>📊 Hiring dashboard</h1>
+  <div class="sub">Hi {{ user.name.split(' (')[0] }} — here's your recruiting at a glance{% if k.in_ranking %} · <span class="live">AI is ranking {{ k.in_ranking }} applicant(s)</span>{% endif %}</div></div>
+  <div class="btns">
+    <a class="btn" href="/tracker">⭐ Candidate tracker</a>
+    <a class="btn primary" href="/jobs">💼 Jobs & ranking</a>
+  </div>
+</div>
+
+<!-- KPI tiles -->
+<div class="kpis">
+  <a class="kpi" href="/jobs"><div class="lab">Open jobs <span>💼</span></div><div class="val">{{ k.open_jobs }}</div><div class="delta">being hired for</div></a>
+  <a class="kpi" href="/candidates">
+    <div class="lab">Applicants <span>👥</span></div><div class="val">{{ k.applicants }}</div>
+    {% set diff = k.applicants_7d - k.applicants_prev_7d %}
+    <div class="delta {{ 'up' if diff > 0 else ('down' if diff < 0 else '') }}">+{{ k.applicants_7d }} this week{% if k.applicants_prev_7d or diff %} · {{ '▲' if diff > 0 else ('▼' if diff < 0 else '•') }} {{ diff|abs }} vs last week{% endif %}</div></a>
+  <a class="kpi" href="/tracker"><div class="lab">Good matches <span>⭐</span></div><div class="val">{{ k.good_matches }}</div><div class="delta">avg AI score {{ k.avg_score|int if k.avg_score is not none else '–' }}</div></a>
+  <a class="kpi" href="/interviews"><div class="lab">Interviews · next 7 days <span>📅</span></div><div class="val">{{ k.interviews_week }}</div><div class="delta">{{ k.emails_7d }} emails sent this week</div></a>
+</div>
+
+<div class="grid" style="grid-template-columns: 2fr 1fr; margin-bottom:16px">
+  <!-- applicants per day -->
+  <div class="card" style="margin:0">
+    <div class="chart-title"><h2>New applicants</h2><span>last 14 days · {{ d.days|sum(attribute='n') }} total</span></div>
+    <div class="vbar" role="img" aria-label="Applicants per day for the last 14 days">
+      {% for day in d.days %}
+      <div class="b" data-tip="<b>{{ day.label }}</b><br>{{ day.n }} applicant{{ '' if day.n == 1 else 's' }}">
+        {% if day.n and (day.n == d.days_max or loop.last) %}<em>{{ day.n }}</em>{% endif %}
+        <i class="{{ 'zero' if not day.n }}" style="height:{{ (day.n / d.days_max * 100)|round(1) if day.n else 1.5 }}%"></i>
+      </div>{% endfor %}
+    </div>
+    <div class="xlab">{% for day in d.days %}<span>{{ day.short if loop.index0 % 2 == 0 or loop.last else '' }}</span>{% endfor %}</div>
+  </div>
+
+  <!-- match quality -->
+  <div class="card" style="margin:0">
+    {% set mtotal = d.match|sum(attribute=1) %}
+    <div class="chart-title"><h2>Match quality</h2><span>{{ mtotal }} ranked</span></div>
+    {% set colors = ['#1d5fae', '#3f88dc', '#8bb6ea', '#cfe0f6'] %}
+    {% if mtotal %}
+    <div class="stack" role="img" aria-label="Share of applicants by AI match level">
+      {% for lab, n in d.match %}{% if n %}<i style="width:{{ n / mtotal * 100 }}%;background:{{ colors[loop.index0] }}" data-tip="<b>{{ lab }}</b>: {{ n }} ({{ (n / mtotal * 100)|round|int }}%)"></i>{% endif %}{% endfor %}
+    </div>
+    <div class="legend" style="flex-direction:column;gap:8px">
+      {% for lab, n in d.match %}<span style="justify-content:space-between;width:100%"><span><i style="background:{{ colors[loop.index0] }}"></i>{{ lab }}</span><b>{{ n }} <span class="muted small">· {{ (n / mtotal * 100)|round|int }}%</span></b></span>{% endfor %}
+    </div>
+    {% else %}<div class="empty">No ranked applicants yet.</div>{% endif %}
+  </div>
+</div>
+
+<div class="grid g2" style="margin-bottom:16px">
+  <!-- funnel -->
+  <div class="card" style="margin:0">
+    <div class="chart-title"><h2>Hiring funnel</h2><span>how far applicants have got</span></div>
+    {% for lab, n in d.funnel %}
+    {% set prev = d.funnel[loop.index0 - 1][1] if loop.index0 else n %}
+    <div class="hbar" data-tip="<b>{{ lab }}</b>: {{ n }}{% if loop.index0 and prev %}<br>{{ (n / prev * 100)|round|int }}% of previous step{% endif %}">
+      <span>{{ lab }}</span><div class="track"><i style="width:{{ (n / d.funnel_max * 100)|round(1) }}%"></i></div><b>{{ n }}</b>
+    </div>{% endfor %}
+  </div>
+  <!-- sources -->
+  <div class="card" style="margin:0">
+    <div class="chart-title"><h2>Where applicants come from</h2><span>top sources</span></div>
+    {% for s in d.sources %}
+    <div class="hbar" data-tip="<b>{{ s.src }}</b>: {{ s.n }}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ s.src }}</span><div class="track"><i style="width:{{ (s.n / d.sources_max * 100)|round(1) }}%"></i></div><b>{{ s.n }}</b></div>
+    {% else %}<div class="empty">No applicants yet.</div>{% endfor %}
+    <div class="grid g3" style="margin-top:14px;gap:10px">
+      <div class="stat"><b>{{ k.offers }}</b><span>Offers released</span></div>
+      <div class="stat"><b>{{ k.joined }}</b><span>Joined</span></div>
+      <div class="stat"><b>{{ my_approvals|length }}</b><span>Approvals for you</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- jobs pipeline -->
+<div class="card">
+  <div class="chart-title"><h2>Jobs pipeline</h2><a class="small" href="/jobs">all jobs →</a></div>
+  {% if d.jobs %}
+  <table>
+    <tr><th>Job</th><th>Applicants</th><th>Ranked</th><th>Good matches</th><th>Interviewing</th><th>Offers</th><th>Best</th><th style="width:22%">Good-match share</th></tr>
+    {% for j in d.jobs %}
+    <tr>
+      <td><a href="/jobs/{{ j.id }}"><b>{{ j.title }}</b></a><div class="small muted">{{ j.location or '' }} · LinkedIn {{ (j.posting_status or 'draft')|replace('_',' ') }}</div></td>
+      <td>{{ j.n }}</td><td>{{ j.ranked or 0 }}</td><td><b>{{ j.good or 0 }}</b></td><td>{{ j.interviewing or 0 }}</td><td>{{ j.offers or 0 }}</td>
+      <td>{{ score(j.top) }}</td>
+      <td>{% set share = ((j.good or 0) / j.n * 100) if j.n else 0 %}
+        <div class="prog" data-tip="{{ j.good or 0 }} of {{ j.n }} applicants are strong/good matches"><i style="width:{{ share }}%;background:#2a78d6"></i></div>
+        <div class="small muted">{{ share|round|int }}%</div></td>
+    </tr>{% endfor %}
+  </table>
+  {% else %}<div class="empty">No open jobs yet.</div>{% endif %}
+</div>
+
+<div class="grid g3">
+  <div class="card">
+    <div class="chart-title"><h2>⭐ Act on these</h2><a class="small" href="/tracker">tracker →</a></div>
+    {% for m in d.to_act %}
+    <div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">
+      {{ score(m.ai_score) }}
+      <div style="flex:1;min-width:0"><a href="/applications/{{ m.id }}"><b>{{ m.name }}</b></a><div class="small muted">{{ m.job_title }} · {{ STAGE_LABEL[m.stage] }}</div></div>
+      {% if m.stage == 'shortlisted' %}<a class="btn sm primary" href="/applications/{{ m.id }}/email?t=outreach&ai=1">✉️</a>{% endif %}
+    </div>
+    {% else %}<div class="muted small">No uncontacted good matches. 👍</div>{% endfor %}
+  </div>
+  <div class="card">
+    <div class="chart-title"><h2>📅 Upcoming interviews</h2><a class="small" href="/interviews">all →</a></div>
+    {% for i in upcoming %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="/applications/{{ i.application_id }}"><b>{{ i.name }}</b></a>
+      <div class="small muted">{{ i.scheduled_at }} · R{{ i.round }} · {{ i.title }}</div></div>
+    {% else %}<div class="muted small">Nothing scheduled.</div>{% endfor %}
+  </div>
+  <div class="card">
+    <div class="chart-title"><h2>✅ Waiting for you</h2><a class="small" href="/approvals">all →</a></div>
+    {% for a in my_approvals %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="{{ a.link }}">{{ a.title }}</a>
+      <div class="small muted">{{ APPROVAL_LABELS[a.entity_type] }} · level {{ a.level }}</div></div>
+    {% else %}<div class="muted small">Nothing needs your approval. 🎉</div>{% endfor %}
+  </div>
+</div>
+
+<details class="card"><summary>Recent activity</summary><div style="margin-top:10px">{{ activity_list(activity) }}</div></details>
+{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Candidate tracker{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>⭐ Candidate tracker</h1>
+  <div class="sub">Every good match and every active candidate, by stage — with the next step and one-click actions.</div></div>
+  <form method="get" class="btns">
+    <select name="job" onchange="this.form.submit()" style="width:auto"><option value="0">All open jobs</option>
+      {% for j in jobs %}<option value="{{ j.id }}" {% if f_job == j.id %}selected{% endif %}>{{ j.title }}</option>{% endfor %}</select>
+    <label class="btn {{ 'primary' if f_starred }}" style="margin:0"><input type="checkbox" name="starred" value="1" {% if f_starred %}checked{% endif %} onchange="this.form.submit()" style="display:none">⭐ Tracked only</label>
+  </form>
+</div>
+
+<div class="board">
+{% for c in cols %}
+  <div class="col">
+    <h3>{{ c.label }} <span>{{ c['items']|length }}</span></h3>
+    {% for r in c['items'] %}
+    <div class="tcard">
+      <div class="top">
+        {% if r.ai_score is not none %}<div class="mini {% if r.ai_score >= 75 %}s-hi{% elif r.ai_score >= 55 %}s-mid{% else %}s-lo{% endif %}" data-tip="AI match score">{{ '%.0f'|format(r.ai_score) }}</div>{% else %}<div class="mini" style="background:#eef0f3;color:#adb5bd">…</div>{% endif %}
+        <a class="nm" href="/applications/{{ r.id }}" title="{{ r.name }}">{{ r.name }}</a>
+        <form method="post" action="/applications/{{ r.id }}/star"><button class="star {{ 'on' if r.starred }}" data-tip="{{ 'Tracked — click to untrack' if r.starred else 'Track this candidate' }}">★</button></form>
+      </div>
+      <div class="meta">{{ r.job_title }}{% if c.key in ('responded','screening','interviews','closing') %} · {{ STAGE_LABEL[r.stage] }}{% endif %}</div>
+      {% set late = (r.stage == 'contacted' and r.days >= 3) or (r.stage in ('shortlisted','responded') and r.days >= 2) %}
+      <div class="next {{ 'late' if late }}">→ {{ r.next_step }}{% if r.days %} · {{ r.days }}d{% endif %}</div>
+      {% if r.next_interview %}<div class="meta">📅 {{ r.next_interview }}</div>{% endif %}
+      {% if user.role in ('HR','RECRUITER','ADMIN') %}
+      <div class="acts">
+        {% if r.stage in ('new','ranked') %}
+          <form method="post" action="/applications/{{ r.id }}/move"><input type="hidden" name="stage" value="shortlisted"><button class="btn sm good">✓ Shortlist</button></form>
+        {% elif r.stage == 'shortlisted' %}
+          <a class="btn sm primary" href="/applications/{{ r.id }}/email?t=outreach{{ '&ai=1' }}">✉️ Outreach</a>
+        {% elif r.stage == 'contacted' %}
+          <a class="btn sm" href="/applications/{{ r.id }}/email?t=follow_up">↻ Follow up</a>
+          <a class="btn sm" href="/applications/{{ r.id }}#response">Log reply</a>
+        {% elif r.stage == 'responded' %}
+          <form method="post" action="/applications/{{ r.id }}/move"><input type="hidden" name="stage" value="hr_approval"><button class="btn sm primary">Ask HR ✓</button></form>
+        {% elif r.stage == 'screening' %}
+          <a class="btn sm primary" href="/applications/{{ r.id }}#screening">Screen</a>
+        {% elif r.stage.startswith('interview_') %}
+          <a class="btn sm primary" href="/applications/{{ r.id }}/schedule">📅 Schedule</a>
+        {% endif %}
+        <a class="btn sm" href="/applications/{{ r.id }}/email?t=outreach" data-tip="Write an email">✉️</a>
+      </div>{% endif %}
+    </div>
+    {% else %}<div class="small muted" style="padding:6px">Nobody here.</div>{% endfor %}
+  </div>
+{% endfor %}
+</div>
+<p class="small muted">Tip: ★ a candidate to keep them on your radar. Cards turn amber when they've waited too long for the next step.</p>
+{% endblock %}

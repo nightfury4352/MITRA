@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Settings{% endblock %}
+{% macro field(key, label, type='text', placeholder='', help='') -%}
+<label class="f">{{ label }}</label>
+{% if key in secret_keys %}<input type="password" name="{{ key }}" value="{{ '••••••••' if s.get(key) else '' }}" placeholder="{{ placeholder }}" autocomplete="off">
+{% else %}<input type="{{ type }}" name="{{ key }}" value="{{ s.get(key, '') }}" placeholder="{{ placeholder }}">{% endif %}
+{% if help %}<div class="small muted">{{ help|safe }}</div>{% endif %}
+{%- endmacro %}
+{% macro sel(key, label, options) -%}
+<label class="f">{{ label }}</label><select name="{{ key }}">{% for v,l in options %}<option value="{{ v }}" {% if s.get(key) == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+{%- endmacro %}
+{% macro item(t, label, state=None) -%}
+<a href="?tab={{ t }}" class="{{ 'on' if tab == t }}"><span>{{ label }}</span>{% if state is not none %}<span class="dot {{ 'ok' if state else 'off' }}" data-tip="{{ 'Connected' if state else 'Not set up yet' }}"></span>{% endif %}</a>
+{%- endmacro %}
+{% block content %}
+<h1>⚙️ Settings</h1>
+<div class="sub">Connections, preferences and templates — all in one place.</div>
+<div class="settings-wrap">
+  <nav class="subnav">
+    <div class="grp">Connections</div>
+    {{ item('zoho', '🟠 Zoho Recruit', conn.zoho) }}
+    {{ item('ai', '🤖 AI engine & Claude', conn.ai) }}
+    {{ item('linkedin', '🔷 LinkedIn & Microsoft', conn.linkedin) }}
+    {{ item('email', '✉️ Email sending', conn.email) }}
+    {{ item('whatsapp', '💬 WhatsApp', conn.whatsapp) }}
+    <div class="grp">Preferences</div>
+    {{ item('ranking', '🎯 Ranking & scoring') }}
+    {{ item('templates', '📄 Email templates') }}
+    <div class="grp">System</div>
+    {{ item('users', '👤 Users & roles') }}
+    {{ item('log', '📜 Integration log') }}
+  </nav>
+
+  <div>
+  {% if tab == 'zoho' %}<div class="card">{% include "_zoho_panel.html" %}</div>{% endif %}
+
+  {% if tab == 'ai' %}
+  {% set eng = s.get('ranking_engine', 'claude') %}
+  <form class="card" method="post" action="/settings/engine" style="max-width:760px" id="engine">
+    <h2 style="font-size:18px">🧭 AI engine for ranking</h2>
+    <p class="small muted" style="margin-top:0">Choose what ranks resumes and writes drafts (JD, LinkedIn post, outreach, HOD-email reading).
+      “Find candidates online” has its own setting below.</p>
+    <div class="engine-pick">
+      <label class="opt {{ 'on' if eng == 'claude' }}"><input type="radio" name="ranking_engine" value="claude" {% if eng == 'claude' %}checked{% endif %}>
+        <b>☁️ Claude API</b><span class="small muted">Best accuracy, fast (parallel). Paid per resume. Resume text is sent to Anthropic.</span></label>
+      <label class="opt {{ 'on' if eng == 'local' }}"><input type="radio" name="ranking_engine" value="local" {% if eng == 'local' %}checked{% endif %}>
+        <b>💻 Local LLM (on this laptop)</b><span class="small muted">Free and private: resumes never leave the laptop. Slower (about 1½–2 min per resume here, more if the laptop is short of memory) and less accurate.</span></label>
+    </div>
+    <div class="flash {{ 'ok' if local.state == 'ok' else 'err' }} small" style="margin-top:12px">Local LLM: {{ local.message }}</div>
+    <div class="row">
+      <div><label class="f">Local model</label>
+        {% if local.models %}<select name="local_llm_model">{% for m in local.models %}<option value="{{ m }}" {% if s.get('local_llm_model') == m or s.get('local_llm_model') ~ ':latest' == m %}selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+        {% else %}<input type="text" name="local_llm_model" value="{{ s.get('local_llm_model', '') }}">{% endif %}</div>
+      <div><label class="f">Resumes ranked at the same time (local)</label><input type="number" name="local_llm_workers" min="1" max="4" value="{{ s.get('local_llm_workers', '1') }}"></div>
+    </div>
+    <details style="margin-top:8px"><summary class="small">Advanced</summary>
+      <label class="f">Ollama address</label><input type="text" name="local_llm_url" value="{{ s.get('local_llm_url', '') }}">
+      <div class="small muted">Download more models in PowerShell, e.g. <code>ollama pull qwen3:8b</code> (more accurate, about 2× slower).</div></details>
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save engine</button>
+      <button class="btn" formaction="/settings/test/local">Test local LLM</button>
+      <span class="small muted">Already-ranked resumes keep their scores. Switching doesn't re-rank anyone.</span></div>
+    {% if local.usage.summary.n %}
+    <div class="small muted" style="margin-top:12px">Local LLM, last 30 days: {{ local.usage.summary.ok or 0 }} successful call(s), {{ local.usage.summary.errors or 0 }} error(s){% if local.usage.summary.avg_rank_ms %}, average {{ '%.0f'|format(local.usage.summary.avg_rank_ms / 1000) }} s per resume{% endif %}. Cost: free.</div>{% endif %}
+  </form>
+
+  {% set se = s.get('search_engine', 'claude') %}
+  <form class="card" method="post" action="/settings" style="max-width:760px" id="search">
+    <input type="hidden" name="_anchor" value="?tab=ai#search">
+    <h2 style="font-size:18px">🔎 Find candidates online</h2>
+    <p class="small muted" style="margin-top:0">Which web search finds public profiles for a job. The local LLM can't browse the internet by itself, so for a Claude-free search MITRA uses Ollama's web search and lets the AI engine above read the results.</p>
+    <div class="engine-pick">
+      <label class="opt {{ 'on' if se == 'claude' }}"><input type="radio" name="search_engine" value="claude" {% if se != 'ollama' %}checked{% endif %}>
+        <b>☁️ Claude web search</b><span class="small muted">Best results: Claude searches many ways and reads the pages. Paid per search; needs the Claude API key.</span></label>
+      <label class="opt {{ 'on' if se == 'ollama' }}"><input type="radio" name="search_engine" value="ollama" {% if se == 'ollama' %}checked{% endif %}>
+        <b>🦙 Ollama web search</b><span class="small muted">Needs a free ollama.com account and API key. Only job title, skills and location are sent to ollama.com as search words. The AI engine above (now: {{ 'local LLM' if eng == 'local' else 'Claude' }}) picks the people from the results{% if eng == 'local' %} — about 5–10 minutes per search on this laptop{% endif %}.</span></label>
+    </div>
+    <label class="f" style="margin-top:14px">Claude model for web search (Haiku can't search the web)</label>
+    <select name="claude_search_model" style="max-width:420px">
+      {% for m in search_models %}<option value="{{ m.id }}" {% if s.get('claude_search_model') == m.id %}selected{% endif %}>{{ m.label }} — ${{ '%g'|format(m.input) }} / ${{ '%g'|format(m.output) }}</option>{% endfor %}
+    </select>
+    <ol class="howto small" style="margin-top:14px"><li>Sign in at <a href="https://ollama.com/settings/keys" target="_blank">ollama.com → Settings → Keys ↗</a> and create an API key.</li>
+      <li>Paste it below and click <b>Save & test</b>.</li></ol>
+    {{ field('ollama_api_key', 'Ollama API key', placeholder='Only needed for Ollama web search') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button>
+      <button class="btn" formaction="/settings/test/ollama_search">Save & test Ollama search</button>
+      <span class="small muted">The test searches a fixed phrase, never job or candidate data.</span></div>
+  </form>
+
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=ai">
+    <h2 style="font-size:18px">🤖 Claude AI</h2>
+    <p class="small muted">Powers resume ranking, JD / LinkedIn drafts, outreach emails and online candidate search.</p>
+    {% if conn.ai %}<div class="flash ok small">✅ Connected.</div>{% endif %}
+    <ol class="howto small"><li>Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com → API keys ↗</a>.</li>
+      <li>Paste it below and click <b>Save & test</b>.</li></ol>
+    {{ field('anthropic_api_key', 'API key', placeholder='sk-ant-...') }}
+    {{ field('claude_monthly_budget', 'Monthly budget for the dashboard (USD, 0 = none)', 'number', help='Only for the progress bar below; it never blocks requests. Set a hard limit in the Anthropic Console.') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary" formaction="/settings/test/claude">Save & test</button><button class="btn">Save</button></div>
+  </form>
+
+  {% set ar = s.get('auto_rank') == '1' %}
+  <div class="card" style="max-width:760px">
+    <div class="head" style="margin:0">
+      <div><h2 style="font-size:16px;margin:0">⚡ Auto-ranking</h2>
+        <div class="small muted" style="margin-top:4px">{% if ar %}<b>ON</b> — every resume is ranked by AI the moment it arrives (Zoho sync, webhook, upload, folder import, online search).
+          {% else %}<b>OFF</b> — new resumes wait unranked; nothing is sent to Claude until you click <b>Rank</b> on a job.{% if waiting %} {{ waiting }} resume(s) waiting.{% endif %}{% endif %}</div></div>
+      <form method="post" action="/settings/auto-rank"><input type="hidden" name="on" value="{{ '0' if ar else '1' }}">
+        <button class="switch {{ 'on' if ar }}" role="switch" aria-checked="{{ 'true' if ar else 'false' }}" aria-label="Auto-ranking" data-tip="Click to turn {{ 'off' if ar else 'on' }}"><i></i></button></form>
+    </div>
+  </div>
+
+  <form class="card" method="post" action="/settings/model" style="max-width:760px">
+    <h2 style="font-size:16px">🧠 Ranking model</h2>
+    <p class="small muted" style="margin-top:0">Used for resume ranking and all drafting. Cost per resume is an estimate for a typical resume (≈3,400 tokens in) including the model's thinking.</p>
+    <table>
+      <tr><th></th><th>Model</th><th>Price per 1M tokens (in / out)</th><th>≈ per resume</th><th>≈ per 100 resumes</th></tr>
+      {% for m in models %}
+      <tr>
+        <td><input type="radio" name="claude_model" value="{{ m.id }}" id="m{{ loop.index }}" {% if s.get('claude_model') == m.id %}checked{% endif %}></td>
+        <td><label for="m{{ loop.index }}"><b>{{ m.label }}</b></label>{% if m.note %}<div class="small muted">{{ m.note }}</div>{% endif %}</td>
+        <td class="small">${{ '%g'|format(m.input) }} / ${{ '%g'|format(m.output) }}</td>
+        <td class="small">${{ '%.4f'|format(m.per_resume) }}</td>
+        <td><b>${{ '%.2f'|format(m.per_resume * 100) }}</b></td>
+      </tr>{% endfor %}
+    </table>
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save model</button>
+      <span class="small muted">Changing the model doesn't re-score existing resumes; use “Re-rank everyone” on a job to compare.</span></div>
+  </form>
+
+  {% include "_claude_usage.html" %}
+  {% endif %}
+
+  {% if tab == 'linkedin' %}
+  <form class="card" method="post" action="/settings">
+    <input type="hidden" name="_anchor" value="?tab=linkedin">
+    <h2 style="font-size:18px">🔷 LinkedIn & Microsoft (Copilot Studio / Power Automate)</h2>
+    <ol class="howto small">
+      <li>In <b>Copilot Studio → Flows → New agent flow</b> (or Power Automate) add the trigger <b>When an HTTP request is received</b>.</li>
+      <li>Add <b>LinkedIn V2 → Share an article / Create a share</b> using <code>data.linkedin_post_text</code>.</li>
+      <li>Add <b>HTTP → POST</b> to <code>data.callback_posted_url</code> with header <code>X-API-Key</code> and body <code>{"linkedin_url": "…"}</code>.</li>
+      <li>Paste the flow URL into <b>Job approved → post to LinkedIn</b> and click Test. Full guide: README §4.</li>
+    </ol>
+    {{ field('flow_api_key', 'Secret key flows send back (X-API-Key)', help='Any long random text. Use the same value in your flows.') }}
+    {{ sel('job_post_review_mode', 'Where does a person approve the job post?', [('app','Here in MITRA (Approvals page)'),('flow','In Teams (via the review flow below)')]) }}
+    {% set labels = {'job_post.approved':'Job approved → post to LinkedIn (main one)','job_post.review_requested':'Job post needs review → Teams approval','candidate.outreach':'Send candidate emails via Outlook','approval.requested':'Notify approvers in Teams','stage.changed':'Candidate moved stage (optional)'} %}
+    {% for ev, key in event_settings.items() %}
+    <label class="f">{{ labels.get(ev, ev) }}</label>
+    <div class="btns"><input type="text" name="{{ key }}" value="{{ s.get(key, '') }}" placeholder="https://… flow URL" style="flex:1">
+      <button class="btn sm" formaction="/settings/test/{{ ev }}">Test</button></div>
+    {% endfor %}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+
+  {% set capi = (s.get('public_base_url') or '').rstrip('/') ~ '/api/copilot/v1' %}
+  <form class="card" method="post" action="/settings" id="copilot" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=linkedin#copilot">
+    <h2 style="font-size:18px">🧩 Copilot Studio agent (MITRA Copilot API)</h2>
+    <p class="small muted" style="margin-top:0">10 chat-friendly operations (briefing, jobs, top candidates, search, candidate details, reach out, schedule interview, shortlist/hold/reject, approvals, raise requisition). Every action that changes something is previewed first and only done after the user confirms.</p>
+    <ol class="howto small">
+      <li>Give MITRA a public <b>https</b> address (the Cloudflare tunnel) and put it in <b>Public base URL</b> (Advanced). Now: <code>{{ s.get('public_base_url') }}</code>.</li>
+      <li>Set a long random <b>API key</b> below, switch the API on and save.</li>
+      <li>In Copilot Studio → your agent → <b>Tools → Add a tool → REST API</b> (or a custom connector), upload <a href="/api/copilot/v1/openapi.json" target="_blank">openapi.json ↗</a> from <code>{{ capi }}/openapi.json</code>, choose <b>API key</b> auth with header <code>X-API-Key</code>.</li>
+      <li>For the <code>X-MITRA-User</code> input choose <b>Set as a value → System.User.Email</b> (never let the AI fill it). Each person's email must exist in Settings → Users.</li>
+    </ol>
+    {{ sel('copilot_api_enabled', 'Copilot API', [('0','OFF'),('1','ON')]) }}
+    {{ field('copilot_api_key', 'API key (X-API-Key)', placeholder='Any long random text', help='Use the same value in Copilot Studio. Change it if it ever leaks.') }}
+    {{ sel('copilot_allow_approvals', 'Allow approving / rejecting from chat', [('0','No — chat can only explain approvals'),('1','Yes — with a confirmation step, by the approver role only')]) }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+  {% endif %}
+
+  {% if tab == 'whatsapp' %}
+  {% set hook = (s.get('public_base_url') or '').rstrip('/') ~ '/webhooks/whatsapp' %}
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=whatsapp">
+    <h2 style="font-size:18px">💬 WhatsApp (Meta WhatsApp Cloud API)</h2>
+    <p class="small muted" style="margin-top:0">Lets the MITRA Agent chat with candidates who agreed to WhatsApp. The bot itself is switched on separately on the <a href="/agent#whatsapp">Agent page</a> (OFF by default).</p>
+    {% if conn.whatsapp %}<div class="flash ok small">✅ Credentials saved.</div>{% endif %}
+    <ol class="howto small">
+      <li>In <a href="https://business.facebook.com" target="_blank">Meta Business Manager ↗</a> verify the business; in <a href="https://developers.facebook.com/apps" target="_blank">developers.facebook.com ↗</a> create an app (type <b>Business</b>) and add <b>WhatsApp</b>.</li>
+      <li>Add your dedicated phone number under <b>WhatsApp → API Setup</b> and copy its <b>Phone number ID</b>.</li>
+      <li>Create a <b>System user</b> (Business settings → Users) with a permanent token that has <code>whatsapp_business_messaging</code>; paste it as the access token.</li>
+      <li>Copy the <b>App secret</b> (App settings → Basic). MITRA uses it to check that every incoming message really comes from Meta.</li>
+      <li>Webhook (WhatsApp → Configuration): Callback URL <code>{{ hook }}</code>, Verify token = the value below, then subscribe to <b>messages</b>.</li>
+      <li>Create and get approved the two templates named below (Category: <b>Utility</b>). Full checklist: README §6d and the Configuration Guide (section 15).</li>
+    </ol>
+    <div class="row"><div>{{ field('whatsapp_phone_number_id', 'Phone number ID') }}</div><div>{{ field('whatsapp_waba_id', 'WhatsApp Business Account ID (optional)') }}</div></div>
+    {{ field('whatsapp_access_token', 'Permanent access token (System user)') }}
+    <div class="row"><div>{{ field('whatsapp_app_secret', 'App secret') }}</div><div>{{ field('whatsapp_verify_token', 'Webhook verify token', help='Any long random text; type the same in Meta.') }}</div></div>
+    {{ field('public_base_url', 'Public address of MITRA (your Cloudflare tunnel)', placeholder='https://mitra.yourdomain.com', help='Meta sends replies to this address + <code>/webhooks/whatsapp</code>.') }}
+    <div class="row3">
+      <div>{{ field('whatsapp_template_optin', 'Opt-in template name') }}</div>
+      <div>{{ field('whatsapp_template_followup', 'Follow-up template name') }}</div>
+      <div>{{ field('whatsapp_template_lang', 'Template language code') }}</div></div>
+    <div class="row"><div>{{ field('whatsapp_default_country', 'Default country code', help='Added to 10-digit numbers (91 = India).') }}</div><div>{{ field('whatsapp_api_version', 'Graph API version') }}</div></div>
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+    <h3 style="margin-top:18px">Send a test message</h3>
+    <div class="small muted">Sends Meta's sample <code>hello_world</code> template to <b>your own</b> phone. No candidate data is used.</div>
+    <div class="btns" style="margin-top:6px"><input type="text" name="test_number" placeholder="+91 98xxxxxxxx (your phone)" style="width:240px">
+      <button class="btn" formaction="/settings/test/whatsapp">Save & send test</button></div>
+  </form>
+  {% if wa_unknown %}<div class="card" style="max-width:760px"><h2>Messages from unknown numbers</h2>
+    <div class="small muted">Numbers that don't belong to a candidate marked as agreeing to WhatsApp. Nobody replied to them.</div>
+    <table>{% for m in wa_unknown %}<tr><td class="small muted">{{ m.created_at }}</td><td class="small">…{{ (m.phone or '')[-4:] }}</td><td class="small">{{ m.body }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% endif %}
+
+  {% if tab == 'email' %}
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=email">
+    <h2 style="font-size:18px">✉️ Email sending</h2>
+    <p class="small muted">Used for outreach, interview invites (with calendar attachment) and follow-ups. Alternatively use the Outlook flow on the LinkedIn & Microsoft page — or just log emails and send them yourself.</p>
+    {{ field('company_name', 'Company name (used in emails & job posts)') }}
+    <div class="row"><div>{{ field('smtp_host', 'SMTP server', placeholder='smtp.office365.com') }}</div><div>{{ field('smtp_port', 'Port', 'number') }}</div></div>
+    <div class="row"><div>{{ field('smtp_user', 'Username') }}</div><div>{{ field('smtp_password', 'Password / app password') }}</div></div>
+    {{ field('smtp_from', 'From address', placeholder='careers@yourcompany.com') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+  {% endif %}
+
+  {% if tab == 'ranking' %}
+  <form class="card" method="post" action="/settings" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=ranking">
+    <h2 style="font-size:18px">🎯 Ranking & scoring</h2>
+    <div class="row">
+      <div>{{ field('shortlist_threshold', '"Shortlist everyone ≥" score', 'number') }}</div>
+      <div>{{ sel('ranking_effort', 'Thoroughness', [('low','Quick & cheapest'),('medium','Balanced (recommended)'),('high','Most thorough')]) }}</div>
+    </div>
+    <h3>How much each part counts (%)</h3>
+    <div class="row"><div>{{ field('weight_skills','Skills','number') }}</div><div>{{ field('weight_experience','Experience','number') }}</div></div>
+    <div class="row"><div>{{ field('weight_education','Education','number') }}</div><div>{{ field('weight_domain','Domain','number') }}</div></div>
+    <h3>Advanced</h3>
+    <div class="row"><div>{{ field('claude_model', 'Model') }}</div><div>{{ field('ranking_workers', 'Resumes ranked in parallel', 'number') }}</div></div>
+    {{ field('public_base_url', 'MITRA address', help='Used for the Zoho sign-in redirect and flow callbacks (e.g. a tunnel URL).') }}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+  {% endif %}
+
+  {% if tab == 'templates' %}
+  <div class="card"><h2 style="font-size:18px">📄 Email templates</h2>
+    <p class="small muted">Placeholders: <code>{first_name}</code> <code>{candidate_name}</code> <code>{job_title}</code> <code>{job_location}</code> <code>{company}</code> <code>{recruiter}</code> — interview emails also: <code>{round}</code> <code>{date}</code> <code>{time}</code> <code>{duration}</code> <code>{mode}</code> <code>{meeting_link}</code> <code>{panel}</code></p></div>
+  {% for t in templates_list %}
+  <details class="card" id="t{{ t.id }}" {% if loop.first %}open{% endif %}><summary>{{ t.name }}</summary>
+    <form method="post" action="/settings/templates/{{ t.id }}" style="margin-top:10px">
+      <label class="f">Subject</label><input type="text" name="subject" value="{{ t.subject }}">
+      <label class="f">Body</label><textarea name="body" style="min-height:200px">{{ t.body }}</textarea>
+      <button class="btn primary" style="margin-top:10px">Save template</button>
+    </form></details>
+  {% endfor %}
+  {% endif %}
+
+  {% if tab == 'users' %}
+  <div class="card"><h2 style="font-size:18px">👤 Users & access</h2>
+    <p class="small muted" style="margin-top:0">Each person's <b>work email</b> (their Teams sign-in) links them to a role. The role gives the default permissions below; the sheet can add or remove single permissions, limit people to departments, set Finance's approval limit and a backup approver. Approval chains: JRF and RFA go HR → Finance → CEO (an RFA within the approving Finance person's limit is final after Finance).</p>
+    {% if user.role == 'ADMIN' %}
+    <form method="post" action="/settings/users/import" enctype="multipart/form-data" class="btns" style="margin:10px 0">
+      <input type="file" name="file" accept=".csv,.xlsx" required style="max-width:320px">
+      <button class="btn primary">Upload access sheet</button>
+      <a class="btn" href="/settings/users/template.csv">Download template (CSV, opens in Excel)</a>
+    </form>{% else %}<div class="flash err small">Only an Admin can change access.</div>{% endif %}
+    {% if access_pending %}
+    <div class="card" id="preview" style="border:2px solid var(--accent, #0f6b5c)">
+      <h3 style="margin-top:0">Preview — nothing is changed yet</h3>
+      <div class="small">{{ access_pending.counts.new }} new · {{ access_pending.counts.change }} changed · {{ access_pending.counts.deactivate }} deactivated · {{ access_pending.counts.same }} unchanged · <b>{{ access_pending.counts.error }} with errors</b></div>
+      <table style="margin-top:8px"><tr><th>Line</th><th>Person</th><th>Role</th><th>What happens</th></tr>
+      {% for p in access_pending.rows %}<tr><td class="small muted">{{ p.line }}</td><td class="small">{{ p.name }}<div class="muted">{{ p.email }}</div></td><td class="small">{{ p.role }}</td>
+        <td class="small">{% if p.errors %}<span class="badge b-bad">error</span> {{ p.errors|join('; ') }}{% elif p.action == 'new' %}<span class="badge b-ok">new</span>{% elif p.action == 'same' %}<span class="muted">no change</span>{% else %}<span class="badge b-warn">{{ p.action }}</span> {{ p.changes|join(' · ') }}{% endif %}</td></tr>{% endfor %}</table>
+      <form method="post" action="/settings/users/apply" class="btns" style="margin-top:10px">
+        <button class="btn primary" name="decision" value="apply" {% if access_pending.errors %}disabled{% endif %}>Apply these changes</button>
+        <button class="btn" name="decision" value="discard">Discard</button>
+        {% if access_pending.errors %}<span class="small muted">Fix the rows with errors in the sheet and upload it again.</span>{% endif %}
+      </form>
+    </div>{% endif %}
+    <div style="overflow-x:auto"><table><tr><th>Person</th><th>Role</th><th>Departments</th><th>Approval limit</th><th>CTC</th><th>Exceptions</th><th>Backup</th><th>Teams ID</th></tr>
+    {% for u in users_list %}<tr {% if u.active == 0 %}style="opacity:.55"{% endif %}><td class="small"><b>{{ u.name }}</b>{% if u.active == 0 %} <span class="badge b-bad">inactive</span>{% endif %}<div class="muted">{{ u.email or '—' }}</div></td>
+      <td><span class="badge">{{ ROLE_LABELS.get(u.role, u.role) }}</span></td><td class="small">{{ u.departments or 'All' }}</td>
+      <td class="small">{{ ('%g LPA'|format(u.approval_limit_lpa)) if u.approval_limit_lpa else '—' }}</td>
+      <td class="small">{{ 'role default' if u.can_see_ctc is none else ('yes' if u.can_see_ctc else 'hidden') }}</td>
+      <td class="small">{% if u.extra_permissions %}+ {{ u.extra_permissions }}{% endif %}{% if u.removed_permissions %}<div>− {{ u.removed_permissions }}</div>{% endif %}{% if not u.extra_permissions and not u.removed_permissions %}—{% endif %}</td>
+      <td class="small">{{ u.backup_email or '—' }}</td><td class="small muted">{{ (u.entra_id[:8] ~ '…') if u.entra_id else 'linked on first chat' }}</td></tr>{% endfor %}</table></div>
+    {% if user.role == 'ADMIN' %}
+    <details id="person" style="margin-top:12px"><summary><b>Add or edit one person</b> (an existing email is updated; blank fields keep their value, “-” clears one)</summary>
+      <form method="post" action="/settings/users/save">
+        <div class="row3">
+          <div><label class="f">Name</label><input type="text" name="name"></div>
+          <div><label class="f">Work email (Teams sign-in)</label><input type="email" name="email" required></div>
+          <div><label class="f">Role</label><select name="role">{% for r in access_roles %}<option value="{{ r }}">{{ ROLE_LABELS.get(r, r) }}</option>{% endfor %}</select></div>
+        </div>
+        <div class="row3">
+          <div><label class="f">Departments (blank = all)</label><input type="text" name="departments" placeholder="Technology, Digital Channels"></div>
+          <div><label class="f">Approval limit (LPA, Finance)</label><input type="text" name="approval_limit_lpa" placeholder="25"></div>
+          <div><label class="f">Can see CTC</label><select name="can_see_ctc"><option value="">Role default</option><option value="yes">Yes</option><option value="no">No</option></select></div>
+        </div>
+        <div class="row3">
+          <div><label class="f">Extra permissions</label><input type="text" name="extra_permissions" placeholder="publish_job"></div>
+          <div><label class="f">Removed permissions</label><input type="text" name="removed_permissions" placeholder="decide_approval"></div>
+          <div><label class="f">Backup approver email</label><input type="text" name="backup_approver_email"></div>
+        </div>
+        <label class="f">Entra object ID (optional — linked automatically on the first Teams chat)</label><input type="text" name="entra_object_id">
+        <label class="chk"><input type="checkbox" name="active" value="1" checked> Active</label>
+        <div class="small muted">Permission keys: {{ access_perm_keys|join(', ') }}</div>
+        <div class="btns" style="margin-top:10px"><button class="btn primary">Save person</button></div>
+      </form>
+    </details>{% endif %}
+  </div>
+  <div class="card"><h2 style="font-size:16px">Default permissions by role</h2>
+    <div style="overflow-x:auto"><table><tr><th>Permission</th>{% for r in access_roles %}<th class="small">{{ ROLE_LABELS.get(r, r) }}</th>{% endfor %}</tr>
+    {% for key, label, note, row in access_matrix %}<tr><td class="small"><b>{{ label }}</b><div class="muted"><code>{{ key }}</code>{% if note %} · {{ note }}{% endif %}</div></td>
+      {% for r in access_roles %}<td style="text-align:center">{{ '✅' if row[r] else '–' }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+    <p class="small muted">The same rules apply to the Copilot API and are listed on the <a href="/api-docs">API documentation</a> page. “Acting as” (bottom-left) is still the local switcher for the web portal; Copilot callers are identified by their Teams sign-in.</p>
+  </div>
+  {% endif %}
+
+  {% if tab == 'log' %}
+  <div class="card"><h2 style="font-size:18px">📜 Integration log (last 40)</h2>
+  {% if events %}<table><tr><th>When</th><th>Dir</th><th>Event</th><th>Status</th><th>Payload / response</th></tr>
+  {% for e in events %}<tr><td class="small muted">{{ e.created_at }}</td><td>{{ e.direction }}</td><td class="small">{{ e.event }}</td><td>{{ status(e.status) }}</td>
+  <td class="small"><details><summary>view</summary><pre class="jd small">{{ e.payload }}</pre>{% if e.response %}<pre class="jd small">{{ e.response }}</pre>{% endif %}</details></td></tr>{% endfor %}</table>
+  {% else %}<div class="muted">No events yet.</div>{% endif %}</div>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

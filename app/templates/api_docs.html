@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}API docs{% endblock %}
+{% block content %}
+<style>
+  .apid-toc{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+  .apid-toc a{font-size:13px;padding:4px 10px;border:1px solid var(--line,#d9dfdb);border-radius:999px;text-decoration:none}
+  .apid-op{scroll-margin-top:16px}
+  .apid-op h3{margin:0;font-size:16px}
+  .apid-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .apid-m{font:600 11px/1 Consolas,monospace;padding:4px 7px;border-radius:4px;background:#e2f0ec;color:#0f6b5c}
+  .apid-m.post{background:#fbefdc;color:#9a5b00}
+  .apid-path{font:13px Consolas,monospace;overflow-wrap:anywhere}
+  .apid-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:10px}
+  .apid-grid>div{min-width:0}
+  .apid pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 Consolas,monospace;margin:4px 0 0;padding:10px;border-radius:6px;background:rgba(127,127,127,.08)}
+  .apid-say{font-style:italic}
+  .apid table td,.apid table th{vertical-align:top}
+  .apid-copy{float:right;font-size:12px}
+</style>
+<div class="apid">
+<div class="head">
+  <div><h1>🧩 MITRA API for Copilot Studio</h1>
+    <div class="sub">{{ n_ops }} operations a Teams agent can call. Every rule on this page comes from the same code that runs the API.</div></div>
+  <a class="btn" href="{{ api_base }}/openapi.json" target="_blank">openapi.json ↗</a>
+</div>
+
+<div class="card">
+  <div class="flash {{ 'ok' if api_on else 'err' }} small" style="margin:0 0 10px">
+    Copilot API is <b>{{ 'ON' if api_on else 'OFF' }}</b> · approving from chat is <b>{{ 'allowed' if approvals_on else 'off' }}</b>
+    {% if user.role in ('ADMIN','HR') %}— <a href="/settings?tab=linkedin#copilot">change in Settings</a>{% endif %}.</div>
+  <div class="row3">
+    <div><div class="small muted">Base URL</div><code class="apid-path">{{ api_base }}</code></div>
+    <div><div class="small muted">OpenAPI (Swagger 2.0)</div><code class="apid-path">{{ api_base }}/openapi.json</code></div>
+    <div><div class="small muted">Format</div><span class="small">JSON in, JSON out · HTTPS only from Copilot Studio</span></div>
+  </div>
+  {% if base.startswith('http://') %}<div class="small" style="margin-top:8px;color:var(--bad,#b3261e)">Public base URL is still <code>{{ base }}</code>. Copilot Studio needs a public <b>https</b> address (the Cloudflare tunnel) — set it in Settings → Advanced.</div>{% endif %}
+  <nav class="apid-toc" aria-label="Contents">
+    <a href="#setup">Set up in Copilot Studio</a><a href="#auth">Headers &amp; identity</a><a href="#replies">Replies &amp; confirmation</a>
+    <a href="#access">Who can do what</a>{% for g in groups %}<a href="#g-{{ loop.index }}">{{ g }}</a>{% endfor %}<a href="#errors">Errors</a>
+  </nav>
+</div>
+
+<div class="card" id="setup"><h2>Set up in Copilot Studio</h2>
+  <ol class="small" style="display:grid;gap:6px;padding-left:20px;margin:0">
+    <li>MITRA: give it a public https address and put it in <b>Settings → Advanced → Public base URL</b>.</li>
+    <li>MITRA: <b>Settings → LinkedIn &amp; Microsoft → Copilot Studio agent</b> — switch the API ON and set a long random API key.</li>
+    <li>MITRA: add everyone who will chat in <b>Settings → Users &amp; access</b> (work email = Teams sign-in, role, exceptions).</li>
+    <li>Copilot Studio → your agent → <b>Tools → Add a tool → REST API</b> → upload <code>openapi.json</code> (download it from the button above, or use the URL).</li>
+    <li>Authentication: <b>API key</b>, parameter name <code>X-API-Key</code>, location <b>Header</b>, paste the key.</li>
+    <li>Select the operations you want (all {{ n_ops }} are listed below). For each one, set the inputs <code>X-MITRA-User</code> → <b>System.User.Email</b> and <code>X-MITRA-User-Id</code> → <b>System.User.Id</b> as fixed values (“Set as a value”), never “Dynamically fill with AI”.</li>
+    <li>Agent instructions (paste):
+      <pre>You are MITRA, the recruitment assistant. Always answer with the "say" text from MITRA, in your own friendly words if needed.
+Offer the "next_actions" as suggestions (at most 3).
+When a reply has "needs_confirmation": true, show the "preview" to the user and ask for a clear yes.
+Only after the user agrees, call the same operation again with the same inputs plus "confirmation_token".
+Never invent candidates, scores or ids — get them from MITRA. If MITRA returns ok=false, tell the user the "say" text.</pre></li>
+    <li>Test in the Copilot Studio test pane: “What can I do in MITRA?” (calls <code>get_my_access</code>), then “What's on my plate?”.</li>
+  </ol>
+</div>
+
+<div class="card" id="auth"><h2>Headers &amp; identity</h2>
+  <table><tr><th>Header</th><th>Value</th><th>Required</th></tr>
+    <tr><td><code>X-API-Key</code></td><td class="small">The key from Settings (connection authentication)</td><td>yes</td></tr>
+    <tr><td><code>X-MITRA-User</code></td><td class="small">The Teams user's email → <b>System.User.Email</b>. Must be an active person in Users &amp; access.</td><td>yes</td></tr>
+    <tr><td><code>X-MITRA-User-Id</code></td><td class="small">The Teams user's Entra object ID → <b>System.User.Id</b>. Linked on the first call; after that every call must carry the same ID, so an email typed by someone else is refused.</td><td>recommended</td></tr>
+  </table>
+  <p class="small muted">Every change is logged in the activity log as “Copilot (name)”. Deactivating a person in Users &amp; access stops their access immediately.</p>
+</div>
+
+<div class="card" id="replies"><h2>Replies &amp; confirmation</h2>
+  <div class="apid-grid">
+    <div><b class="small">Every reply</b>
+<pre>{
+  "ok": true,
+  "say": "One or two sentences to relay to the user",
+  "data": { … details for follow-up questions … },
+  "next_actions": [
+    {"label": "Reach out to the top 5", "operation": "reach_out_top", "args": {"job": "1"}}
+  ]
+}</pre></div>
+    <div><b class="small">Actions (marked “confirm”) — step 1 returns a preview</b>
+<pre>{
+  "ok": true,
+  "say": "I'll email 5 people for Oracle DBA: … Shall I go ahead?",
+  "data": {"preview": { … exactly what will happen … }},
+  "needs_confirmation": true,
+  "confirmation_token": "Xy3…",
+  "expires_in_minutes": 15
+}</pre>
+      <div class="small muted">Step 2: the same call with the same inputs plus <code>"confirmation_token"</code>. The token works once, for 15 minutes, for the same person and exactly the previewed request.</div></div>
+  </div>
+</div>
+
+<div class="card" id="access"><h2>Who can do what</h2>
+  <p class="small muted" style="margin-top:0">Role defaults. Individual people can get extra permissions or have some removed, be limited to departments, and Finance can have an approval limit — all in <a href="/settings?tab=users">Settings → Users &amp; access</a>.</p>
+  <div style="overflow-x:auto"><table><tr><th>Permission</th>{% for r in roles %}<th class="small">{{ ROLE_LABELS.get(r, r) }}</th>{% endfor %}</tr>
+  {% for key, label, note, row in matrix %}<tr><td class="small"><b>{{ label }}</b><div class="muted"><code>{{ key }}</code>{% if note %} · {{ note }}{% endif %}</div></td>
+    {% for r in roles %}<td style="text-align:center">{{ '✅' if row[r] else '–' }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+</div>
+
+{% for g, ops in groups.items() %}
+<h2 id="g-{{ loop.index }}" style="margin:22px 0 8px">{{ g }}</h2>
+{% for op in ops %}
+<div class="card apid-op" id="{{ op.id }}">
+  <div class="apid-top"><h3>{{ op.summary }}</h3>{% if op.confirm %}<span class="badge b-warn">confirm</span>{% endif %}</div>
+  <div class="apid-top" style="margin-top:6px"><span class="apid-m {{ op.method }}">{{ op.method|upper }}</span>
+    <span class="apid-path">{{ op.path }}</span><span class="small muted">· operationId <code>{{ op.id }}</code></span></div>
+  <p class="small" style="margin:8px 0 0">{{ op.desc }}</p>
+  <div class="apid-grid">
+    <div><div class="small muted">User says</div><div class="apid-say">“{{ op.ask }}”</div>
+      <div class="small muted" style="margin-top:8px">MITRA answers (say)</div><div class="small apid-say">{{ op.say }}</div>
+      <div class="small muted" style="margin-top:8px">Who can call it</div>
+      <div class="small">{% if op.perm %}<code>{{ op.perm }}</code> — {% endif %}{% for r in who[op.id] %}<span class="badge">{{ ROLE_LABELS.get(r, r) }}</span> {% endfor %}
+        {% if op.perm and perms[op.perm][2] %}<div class="muted">{{ perms[op.perm][2] }}</div>{% endif %}</div></div>
+    <div>
+      {% if op.params or op.body %}<div class="small muted">Inputs</div>
+      <table class="small"><tr><th>Name</th><th>In</th><th>Type</th><th>Notes</th></tr>
+        {% for p in op.params %}<tr><td><code>{{ p.name }}</code>{% if p.required %} *{% endif %}</td><td>{{ p.in }}</td><td>{{ p.type }}</td><td>{{ p.description }}</td></tr>{% endfor %}
+        {% for k, v in (op.body or {}).items() %}<tr><td><code>{{ k }}</code>{% if v.required %} *{% endif %}</td><td>body</td><td>{{ v.type }}</td><td>{{ v.description }}</td></tr>{% endfor %}
+      </table>{% else %}<div class="small muted">No inputs besides the headers.</div>{% endif %}
+      <div class="small muted" style="margin-top:8px">Try it (PowerShell)</div>
+<pre>{% set url = api_base ~ op.path %}Invoke-RestMethod -Method {{ op.method|capitalize }} -Uri "{{ url }}" `
+  -Headers @{ "X-API-Key" = "&lt;key&gt;"; "X-MITRA-User" = "{{ user.email or 'you@company.com' }}" }{% if op.body is not none %} `
+  -ContentType "application/json" -Body '{{ examples[op.id] or "{}" }}'{% endif %}</pre>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endfor %}
+
+<div class="card" id="errors"><h2>Errors</h2>
+  <p class="small muted" style="margin-top:0">Problems come back as <code>{"ok": false, "error": "&lt;code&gt;", "say": "&lt;what to tell the user&gt;"}</code>. The agent should relay <code>say</code>.</p>
+  <table class="small"><tr><th>HTTP</th><th>error</th><th>Meaning</th></tr>
+    <tr><td>401</td><td><code>bad_key</code></td><td>Wrong or missing X-API-Key</td></tr>
+    <tr><td>401</td><td><code>unknown_user</code> · <code>id_mismatch</code></td><td>Email not in Users &amp; access · Teams ID doesn't match the linked one</td></tr>
+    <tr><td>403</td><td><code>api_off</code> · <code>inactive</code></td><td>API switched off · person deactivated</td></tr>
+    <tr><td>403</td><td><code>permission</code> · <code>scope</code> · <code>role</code></td><td>No permission · outside their departments / not their interview · approval waits for another role</td></tr>
+    <tr><td>403</td><td><code>approvals_off</code></td><td>“Allow approving from chat” is off</td></tr>
+    <tr><td>404</td><td><code>not_found</code> · <code>no_job</code> · <code>not_pending</code></td><td>Nothing matching (or already decided)</td></tr>
+    <tr><td>409</td><td><code>bad_token</code> · <code>expired</code></td><td>Confirmation doesn't match / older than 15 min — the agent should ask again</td></tr>
+    <tr><td>409</td><td><code>stage</code> · <code>already</code> · <code>no_email</code> · <code>not_ready</code></td><td>The action doesn't fit the candidate's current state</td></tr>
+    <tr><td>400</td><td>field name</td><td>A required input is missing or invalid — <code>say</code> asks for it</td></tr>
+  </table>
+</div>
+</div>
+{% endblock %}

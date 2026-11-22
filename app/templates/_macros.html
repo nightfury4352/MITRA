@@ -1,0 +1,55 @@
+{% macro nav(href, icon, label, path) -%}
+<a href="{{ href }}" class="{% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) %}on{% endif %}"><span><i>{{ icon }}</i>{{ label }}</span></a>
+{%- endmacro %}
+
+{% macro score(v) -%}
+{% if v is none %}<span class="score" style="background:#eef0f3;color:#868e96">–</span>
+{% else %}<span class="score {% if v >= 75 %}s-hi{% elif v >= 55 %}s-mid{% else %}s-lo{% endif %}">{{ '%.0f'|format(v) }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro rec(r) -%}
+{% if r == 'strong_match' %}<span class="badge b-good">Strong match</span>
+{% elif r == 'good_match' %}<span class="badge b-brand">Good match</span>
+{% elif r == 'possible' %}<span class="badge b-warn">Possible</span>
+{% elif r == 'not_a_fit' %}<span class="badge b-bad">Not a fit</span>
+{% else %}<span class="badge">Not ranked</span>{% endif %}
+{%- endmacro %}
+
+{% macro stage(s) -%}
+<span class="badge {% if s in ('rejected','withdrawn') %}b-bad{% elif s == 'onboarded' %}b-good{% elif s in ('offer','rfa') %}b-brand{% elif s == 'on_hold' %}b-warn{% endif %}">{{ STAGE_LABEL.get(s, s) }}</span>
+{%- endmacro %}
+
+{% macro status(s) -%}
+<span class="badge {% if s in ('approved','posted','done','open','sent','ok','passed','joined','accepted','verified') %}b-good{% elif s in ('rejected','error','failed','closed','declined') %}b-bad{% elif s in ('pending','jrf_pending','review_pending','submitted','running','scheduled','released','requested','received','planned') %}b-warn{% endif %}">{{ (s or '-')|replace('_',' ') }}</span>
+{%- endmacro %}
+
+{% macro chain(rows, user) -%}
+{% if rows %}
+<div class="chain">
+  {% for r in rows %}
+  <div class="step {{ r.status }}">
+    <span class="small muted">Level {{ r.level }}</span>
+    <b>{{ ROLE_LABELS.get(r.approver_role, r.approver_role) }}</b>
+    <span class="small">{{ r.status|replace('waiting','waiting…') }}</span>
+    {% if r.decided_by %}<div class="small muted">{{ r.decided_by }}<br>{{ r.decided_at }}</div>{% endif %}
+    {% if r.comments %}<div class="small">“{{ r.comments }}”</div>{% endif %}
+    {% if r.status == 'pending' and (user.role == r.approver_role or user.role == 'ADMIN') %}
+    <form method="post" action="/approvals/{{ r.id }}/decide" style="margin-top:6px">
+      <input type="text" name="comments" placeholder="Comments (optional)" style="margin-bottom:6px">
+      <div class="btns"><button class="btn good sm" name="decision" value="approve">Approve</button>
+      <button class="btn bad sm" name="decision" value="reject">Reject</button></div>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}<span class="muted small">Not started.</span>{% endif %}
+{%- endmacro %}
+
+{% macro activity(rows) -%}
+{% if rows %}
+<table>{% for l in rows %}
+<tr><td class="small muted" style="width:150px">{{ l.created_at }}</td><td class="small"><b>{{ l.action|replace('_',' ') }}</b> {{ l.details or '' }}</td><td class="small muted" style="width:160px">{{ l.actor }}</td></tr>
+{% endfor %}</table>
+{% else %}<div class="muted small">No activity yet.</div>{% endif %}
+{%- endmacro %}

@@ -1,0 +1,101 @@
+<div class="head" style="margin-bottom:10px"><div><h2 style="font-size:18px">🟠 Zoho Recruit</h2>
+<div class="small muted">Your candidate source. Job openings and applicants (with resumes) sync in automatically.</div></div></div>
+<div class="wizard-steps">
+  <span class="{{ 'done' if step > 1 else 'on' }}">1 · Create API client</span>
+  <span class="{{ 'done' if step > 2 else ('on' if step == 2 else '') }}">2 · Sign in to Zoho</span>
+  <span class="{{ 'on' if step == 3 else '' }}">3 · Live sync</span>
+</div>
+
+{% if step < 3 %}
+<div class="grid g2">
+  <div class="card">
+    <h2>Step 1 · Create a Zoho API client (2 minutes)</h2>
+    <form method="post" action="/setup/zoho/credentials">
+      <label class="f">Which Zoho data centre is your account on?</label>
+      <select name="zoho_dc" onchange="document.getElementById('console').href = this.value=='ca' ? 'https://api-console.zohocloud.ca' : 'https://api-console.zoho.' + this.value">
+        {% for v,l in dcs %}<option value="{{ v }}" {% if zs.zoho_dc == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+      <div class="small muted">Tip: look at the address bar when you're in Zoho Recruit — <code>recruit.zoho.in</code> means India.</div>
+      <ol class="howto small">
+        <li>Open the <a id="console" href="{{ console }}" target="_blank">Zoho API Console ↗</a> and sign in with your Zoho Recruit account.</li>
+        <li>Click <b>Add Client</b> → <b>Server-based Applications</b>.</li>
+        <li>Client name: <code>MITRA</code> · Homepage URL: <code>{{ zs.public_base_url }}</code></li>
+        <li>Authorized Redirect URI — copy this exactly:
+          <div class="copy" style="margin-top:4px"><input type="text" readonly value="{{ redirect_uri }}" onclick="this.select()"><button type="button" class="btn sm" onclick="navigator.clipboard.writeText('{{ redirect_uri }}');this.textContent='Copied'">Copy</button></div></li>
+        <li>Click <b>Create</b>, then paste the <b>Client ID</b> and <b>Client Secret</b> below.</li>
+      </ol>
+      <label class="f">Client ID</label><input type="text" name="zoho_client_id" value="{{ zs.zoho_client_id or '' }}" required placeholder="1000.XXXXXXXX">
+      <label class="f">Client Secret</label><input type="password" name="zoho_client_secret" value="{{ '••••••••' if zs.has_secret else '' }}" {% if not zs.has_secret %}required{% endif %} autocomplete="off">
+      <details style="margin-top:10px"><summary class="small">Running MITRA on a different address?</summary>
+        <label class="f">MITRA address</label><input type="text" name="public_base_url" value="{{ zs.public_base_url }}">
+        <div class="small muted">The redirect URI above changes with it — update it in the Zoho console too.</div></details>
+      <button class="btn primary" style="margin-top:14px">Save & continue</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Step 2 · Sign in to Zoho</h2>
+    {% if step == 2 %}
+      <p>Click below, sign in to Zoho and press <b>Accept</b>. You'll come straight back here.</p>
+      <a class="btn primary" href="/zoho/connect" style="font-size:16px;padding:10px 18px">🔗 Connect to Zoho</a>
+      <p class="small muted" style="margin-top:14px">Permissions requested: <code>{{ scopes }}</code> (read/write job openings & candidates).</p>
+      <details style="margin-top:16px"><summary class="small">Prefer a Self Client? Paste a grant code instead</summary>
+        <ol class="howto small"><li>In the API Console choose <b>Self Client</b> → <b>Generate Code</b>.</li>
+          <li>Scope: <code>{{ scopes }}</code> · Time: 10 minutes · Create.</li>
+          <li>Use that Self Client's Client ID/Secret in step 1, then paste the code here within 10 minutes.</li></ol>
+        <form method="post" action="/setup/zoho/code" class="btns"><input type="text" name="code" placeholder="1000.xxxx.yyyy" style="flex:1" required><button class="btn">Connect</button></form>
+      </details>
+    {% else %}<p class="muted">Finish step 1 first.</p>{% endif %}
+  </div>
+</div>
+
+{% else %}
+<div class="card" style="border-color:#b2f2bb;background:#f4fbf5">
+  <div class="head" style="margin-bottom:0">
+    <div><h2 style="margin:0">✅ Connected to Zoho Recruit <span class="badge">{{ zs.zoho_dc }}</span></h2>
+      <div class="small muted" style="margin-top:4px">{{ zstats.jobs }} job openings · {{ zstats.candidates }} candidates imported · last sync {{ zs.zoho_last_sync or 'not yet' }}{% if zs.zoho_last_new %} ({{ zs.zoho_last_new }} new){% endif %}</div></div>
+    <div class="btns">
+      <form method="post" action="/setup/zoho/sync-now"><button class="btn primary">⟳ Sync now</button></form>
+      <a class="btn" href="/jobs">Open jobs →</a>
+    </div>
+  </div>
+  {% if zs.zoho_last_error %}<div class="flash err small" style="margin:12px 0 0">Last error: {{ zs.zoho_last_error }} — <a href="/setup/zoho/diagnostics">see what Zoho returns</a></div>{% endif %}
+</div>
+
+<div class="grid g2" id="live">
+  <form class="card" method="post" action="/setup/zoho/realtime">
+    <h2>⚡ Getting applicants in real time</h2>
+    <p class="small">MITRA checks Zoho for new applicants on every job and ranks them as soon as they arrive.</p>
+    <label class="f">Check Zoho every</label>
+    <select name="zoho_poll_minutes" style="max-width:220px">
+      {% for v,l in [('1','1 minute'),('2','2 minutes (recommended)'),('5','5 minutes'),('15','15 minutes'),('0','Off (manual only)')] %}
+      <option value="{{ v }}" {% if (zs.zoho_poll_minutes or '2') == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <label class="f"><input type="checkbox" name="zoho_auto_import_jobs" value="1" {% if zs.zoho_auto_import_jobs != '0' %}checked{% endif %}> Also import new job openings from Zoho automatically</label>
+    <label class="f"><input type="checkbox" name="zoho_push_status" value="1" {% if zs.zoho_push_status == '1' %}checked{% endif %}> Update candidate status in Zoho when I move them here</label>
+    <details style="margin-top:12px"><summary class="small">Instant mode (Zoho webhook) — needs a public URL</summary>
+      <ol class="howto small">
+        <li>Expose MITRA: e.g. <code>cloudflared tunnel --url http://localhost:8000</code> or <code>ngrok http 8000</code>, and put that URL below.</li>
+        <li>Pick any secret word below.</li>
+        <li>Zoho Recruit → <b>Setup → Automation → Workflow Rules</b> → module <b>Candidates</b> (or Applications) → when <b>Created</b> → action <b>Webhook</b> (POST) to:<br>
+          <code>{{ zs.public_base_url }}/webhooks/zoho?token={{ zs.zoho_webhook_token or '&lt;secret&gt;' }}</code><br>with parameters <code>candidate_id</code> = Candidate Id and <code>job_opening_id</code> = Job Opening Id.</li>
+      </ol>
+      <div class="row"><div><label class="f">Public URL</label><input type="text" name="public_base_url" value="{{ zs.public_base_url }}"></div>
+      <div><label class="f">Webhook secret</label><input type="text" name="zoho_webhook_token" value="{{ zs.zoho_webhook_token or '' }}"></div></div>
+    </details>
+    <button class="btn primary" style="margin-top:14px">Save</button>
+  </form>
+  <div class="card">
+    <h2>How jobs link up</h2>
+    <ul class="small">
+      <li>Every Zoho job opening becomes a job here (title, description, experience, skills).</li>
+      <li>When a JRF is fully approved here, the job is created in Zoho automatically.</li>
+      <li>Applicants on a Zoho job + their resume attachment are imported and ranked.</li>
+      <li>To link a job by hand, set its <b>Zoho Job Opening ID</b> on the job's “JD & details” tab.</li>
+    </ul>
+    <div class="btns" style="margin-top:12px">
+      <a class="btn" href="/setup/zoho/diagnostics">🔧 Diagnostics</a>
+      <form method="post" action="/setup/zoho/disconnect" onsubmit="return confirm('Disconnect from Zoho?')"><button class="btn bad">Disconnect</button></form>
+    </div>
+  </div>
+</div>
+{% endif %}

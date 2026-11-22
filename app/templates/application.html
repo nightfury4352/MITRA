@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, rec, stage, status, chain, activity %}
+{% block title %}{{ a.name }}{% endblock %}
+{% block content %}
+{% set staff = user.role in ('HR','RECRUITER','ADMIN') %}
+{% set s = a.stage %}
+<div class="head">
+  <div><a href="/jobs/{{ a.job_id }}" class="small">← {{ a.job_title }}</a>
+    <h1>{{ a.name }} {{ stage(s) }}</h1>
+    {% set bits = [] %}
+    {% if a.current_title %}{% set _ = bits.append(a.current_title ~ (' @ ' ~ a.current_company if a.current_company else '')) %}{% endif %}
+    {% if a.total_exp is not none %}{% set _ = bits.append('%g yrs'|format(a.total_exp)) %}{% endif %}
+    {% if a.email %}{% set _ = bits.append(a.email) %}{% endif %}{% if a.phone %}{% set _ = bits.append(a.phone) %}{% endif %}
+    {% set _ = bits.append('source: ' ~ (a.source or '-')) %}
+    <div class="sub">{{ bits|join(' · ') }}</div></div>
+  <div class="btns">
+    {% if a.resume_file %}<a class="btn" href="/resume/{{ a.candidate_id }}">Download resume</a>{% endif %}
+    {% if staff %}
+    <form method="post" action="/applications/{{ a.id }}/rerank"><button class="btn">Re-rank</button></form>
+    {% if s not in ('rejected','withdrawn','onboarded') %}
+    <form method="post" action="/applications/{{ a.id }}/stage" onsubmit="this.reason.value=prompt('Reason for rejecting?')||'';return true"><input type="hidden" name="stage" value="rejected"><input type="hidden" name="reason"><button class="btn bad">Reject</button></form>
+    <form method="post" action="/applications/{{ a.id }}/stage"><input type="hidden" name="stage" value="on_hold"><button class="btn">Hold</button></form>
+    {% endif %}{% endif %}
+  </div>
+</div>
+
+<div class="actionbar">
+  <form method="post" action="/applications/{{ a.id }}/star"><button class="btn {{ 'primary' if a.starred }}">{{ '★ Tracked' if a.starred else '☆ Track candidate' }}</button></form>
+  {% if staff %}
+  <a class="btn" href="/applications/{{ a.id }}/email?t={{ 'follow_up' if s == 'contacted' else 'outreach' }}">✉️ Email</a>
+  <a class="btn" href="/applications/{{ a.id }}/schedule">📅 Schedule interview</a>
+  <a class="btn" href="#notes">📝 Add note</a>
+  <form method="post" action="/applications/{{ a.id }}/move" class="btns" style="margin-left:auto">
+    <select name="stage" style="width:auto">{% for st,l in STAGES %}<option value="{{ st }}" {% if st == s %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <button class="btn sm">Move</button></form>
+  {% endif %}
+</div>
+<div class="pipeline">
+  {% set ns = namespace(passed=true) %}
+  {% for st, label in STAGES if st not in ('on_hold','rejected','withdrawn') %}
+    {% if st == s %}{% set ns.passed = false %}<span class="cur">{{ label }}</span>
+    {% else %}<span class="{{ 'done' if ns.passed and s not in ('on_hold','rejected','withdrawn') else '' }}">{{ label }}</span>{% endif %}
+  {% endfor %}
+</div>
+{% if a.rejection_reason %}<div class="small muted" style="margin-bottom:10px">Reason: {{ a.rejection_reason }}</div>{% endif %}
+
+<div class="grid g2" style="margin-top:12px">
+<!-- ===== LEFT: AI analysis ===== -->
+<div>
+  <div class="card">
+    <div class="head" style="margin-bottom:6px"><h2>AI match analysis</h2>{% if a.rank_status == 'done' %}<div>{{ score(a.ai_score) }} {{ rec(a.ai_recommendation) }}</div>{% endif %}</div>
+    {% if a.rank_status == 'done' and ai %}
+      <p>{{ ai.summary }}</p>
+      {% for k,l in [('skills','Skills'),('experience','Experience'),('education','Education'),('domain','Domain')] %}
+      <div style="display:flex;align-items:center;gap:10px;margin:4px 0"><span class="small" style="width:80px">{{ l }}</span>
+        <div class="bar" style="flex:1"><i style="width:{{ ai[k ~ '_score'] }}%"></i></div><b class="small" style="width:28px">{{ ai[k ~ '_score'] }}</b></div>
+      {% endfor %}
+      <div class="grid g2" style="gap:10px;margin-top:8px">
+        <div><h3>✅ Matched skills</h3><div class="btns">{% for x in ai.matched_skills %}<span class="badge b-good">{{ x }}</span>{% endfor %}</div></div>
+        <div><h3>⚠️ Missing skills</h3><div class="btns">{% for x in ai.missing_skills %}<span class="badge b-bad">{{ x }}</span>{% else %}<span class="muted small">None</span>{% endfor %}</div></div>
+        <div><h3>Strengths</h3><ul class="tight small">{% for x in ai.strengths %}<li>{{ x }}</li>{% endfor %}</ul></div>
+        <div><h3>Concerns</h3><ul class="tight small">{% for x in ai.concerns %}<li>{{ x }}</li>{% else %}<li class="muted">None</li>{% endfor %}</ul></div>
+      </div>
+      <h3>Suggested screening questions</h3><ol class="small">{% for q in ai.screening_questions %}<li>{{ q }}</li>{% endfor %}</ol>
+      {% if ai.candidate_facts %}<h3>Extracted from resume</h3>
+      <div class="kv small">{% for k,v in ai.candidate_facts.items() if v and v != -1 %}<div>{{ k|replace('_',' ') }}</div><div>{{ v }}</div>{% endfor %}</div>{% endif %}
+      <p class="small muted">Ranked {{ a.ranked_at }}{% if ai.ranked_by %} by {{ ai.ranked_by }}{% endif %}. AI ranking only orders the list — every decision is made by people.</p>
+    {% elif a.rank_status == 'error' %}<div class="flash err small">{{ a.rank_error }}</div>
+    {% else %}<div class="muted">Ranking {{ a.rank_status }}… <a href="">refresh</a></div>{% endif %}
+  </div>
+  <div class="card"><details><summary>Resume text</summary><pre class="jd" style="margin-top:10px">{{ a.resume_text or 'No text extracted.' }}</pre></details></div>
+</div>
+
+<!-- ===== RIGHT: workflow actions ===== -->
+<div>
+  {% if staff and s in ('new','ranked','shortlisted','contacted') %}
+  <div class="card">
+    <h2>1 · Reach out</h2>
+    {% if s in ('new','ranked') %}
+      <form method="post" action="/applications/{{ a.id }}/stage" style="margin-bottom:10px"><input type="hidden" name="stage" value="shortlisted"><button class="btn good">Shortlist</button></form>
+    {% endif %}
+    <div class="btns">
+      <a class="btn primary" href="/applications/{{ a.id }}/email?t=outreach&ai=1">✨ Write outreach email</a>
+      {% if s == 'contacted' %}<a class="btn" href="/applications/{{ a.id }}/email?t=follow_up">↻ Send follow-up</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if staff and s in ('contacted','responded','shortlisted') %}
+  <div class="card" id="response">
+    <h2>2 · Candidate response</h2>
+    <form method="post" action="/applications/{{ a.id }}/response">
+      <div class="row3">
+        <div><label class="f">Notice period (days)</label><input type="number" name="notice_period_days" value="{{ a.notice_period_days if a.notice_period_days is not none else '' }}"></div>
+        <div><label class="f">Current CTC</label><input type="text" name="current_ctc" value="{{ a.current_ctc or '' }}"></div>
+        <div><label class="f">Expected CTC</label><input type="text" name="expected_ctc" value="{{ a.expected_ctc or '' }}"></div>
+      </div>
+      <label class="f">Reply / notes</label><textarea name="candidate_response">{{ a.candidate_response or '' }}</textarea>
+      <div class="btns" style="margin-top:10px">
+        <button class="btn primary" name="action" value="request_hr">Matches → request HR approval</button>
+        <button class="btn" name="action" value="save">Save</button>
+        <button class="btn bad" name="action" value="not_matching">Not matching</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if hr_chain %}
+  <div class="card"><h2>3 · HR approval to proceed</h2>
+    <div class="kv small" style="margin-bottom:10px">
+      <div>Notice period</div><div>{{ a.notice_period_days if a.notice_period_days is not none else '-' }} days</div>
+      <div>CTC (current / expected)</div><div>{{ a.current_ctc or '-' }} / {{ a.expected_ctc or '-' }}</div>
+      <div>Candidate reply</div><div>{{ a.candidate_response or '-' }}</div>
+    </div>
+    {{ chain(hr_chain, user) }}</div>
+  {% endif %}
+
+  {% if staff and s == 'screening' or a.screening_notes %}
+  <div class="card" id="screening"><h2>4 · Manual screening</h2>
+    {% if staff and s == 'screening' %}
+    <form method="post" action="/applications/{{ a.id }}/screening">
+      <textarea name="screening_notes" placeholder="Screening call notes — communication, motivation, answers to the screening questions…">{{ a.screening_notes or '' }}</textarea>
+      <div class="btns" style="margin-top:10px">
+        <button class="btn primary" name="action" value="pass">Passed → send to panel</button>
+        <button class="btn" name="action" value="save">Save notes</button>
+        <button class="btn bad" name="action" value="fail">Failed</button></div>
+    </form>
+    {% else %}<pre class="jd">{{ a.screening_notes }}</pre>{% endif %}
+  </div>{% endif %}
+
+  {% if panel_chain %}<div class="card"><h2>5 · Panel profile review</h2>{{ chain(panel_chain, user) }}</div>{% endif %}
+
+  {% if s.startswith('interview_') or interviews %}
+  <div class="card" id="interviews"><h2>6 · Interviews (3 rounds)</h2>
+    {% for iv in interviews %}
+    <div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
+      <div class="head" style="margin-bottom:4px"><b>Round {{ iv.round }}</b> {{ status(iv.result) }}</div>
+      <div class="small muted">{{ iv.scheduled_at }} · {{ iv.mode }} · panel: {{ iv.panel_names or '-' }} {% if iv.meeting_link %}· <a href="{{ iv.meeting_link }}" target="_blank">link</a>{% endif %}</div>
+      {% if iv.result == 'scheduled' and user.role in ('PANEL','HR','RECRUITER','ADMIN') %}
+      <form method="post" action="/interviews/{{ iv.id }}/feedback" style="margin-top:8px">
+        <div class="row"><div><label class="f">Rating</label><select name="rating">{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ n }} / 5</option>{% endfor %}</select></div>
+        <div><label class="f">Result</label><select name="result"><option value="passed">Passed</option><option value="failed">Failed</option><option value="no_show">No show</option></select></div></div>
+        <label class="f">Feedback</label><textarea name="feedback" required></textarea>
+        <button class="btn primary" style="margin-top:8px">Submit feedback</button>
+      </form>
+      {% elif iv.feedback %}<div class="small" style="margin-top:6px"><b>{{ iv.rating }}/5</b> — {{ iv.feedback }}</div>{% endif %}
+    </div>
+    {% endfor %}
+    {% set passed = interviews|selectattr('result','equalto','passed')|list|length %}
+    {% set open = interviews|selectattr('result','equalto','scheduled')|list|length %}
+    {% if staff and s.startswith('interview_') and not open and passed < 3 %}
+    <a class="btn primary" href="/applications/{{ a.id }}/schedule">📅 Schedule round {{ passed + 1 }} & send invites</a>{% endif %}
+    {% if staff and passed >= 3 and s == 'interview_3' %}
+    <h3>All 3 rounds cleared → selected</h3>
+    <form method="post" action="/applications/{{ a.id }}/hr-discussion">
+      <button class="btn primary">✅ Selected → HR discussion & documents</button>
+      <span class="small muted">Creates the document checklist. The RFA is raised after the documents are verified.</span>
+    </form>{% endif %}
+  </div>{% endif %}
+
+  {% if s == 'hr_discussion' or docs %}
+  {% set hr = user.role in ('HR','ADMIN') %}
+  <div class="card" id="documents"><h2>7 · HR discussion & documents
+    <span class="small muted" style="font-weight:400">— {{ doc_sum.verified }}/{{ doc_sum.total }} verified</span></h2>
+    {% if a.docs_requested_at %}<div class="small muted" style="margin-bottom:8px">Requested {{ a.docs_requested_at[:16] }} · due {{ a.docs_due or '-' }}{% if a.docs_reminders %} · {{ a.docs_reminders }} reminder(s) sent{% endif %}</div>{% endif %}
+    <table class="docs">
+      <tr><th>Document</th><th>Status</th><th>File & checks</th><th></th></tr>
+      {% for d in docs %}
+      <tr>
+        <td><b class="small">{{ d.name }}</b>{% if d.notes %}<div class="small muted">{{ d.notes }}</div>{% endif %}</td>
+        <td>{{ status(d.status) }}{% if d.verified_by %}<div class="small muted">{{ d.verified_by }}</div>{% endif %}</td>
+        <td class="small">{% if d.file_path %}<a href="/documents/{{ d.id }}/file">{{ d.original_name }}</a>{% if d.check_notes %}<div class="muted">{{ d.check_notes }}</div>{% endif %}{% else %}<span class="muted">not received</span>{% endif %}
+          {% if staff and s == 'hr_discussion' and d.status != 'verified' %}
+          <form method="post" action="/documents/{{ d.id }}/upload" enctype="multipart/form-data" class="btns" style="margin-top:4px">
+            <input type="file" name="file" required style="max-width:190px"><button class="btn sm">Upload</button></form>{% endif %}</td>
+        <td>{% if hr and s == 'hr_discussion' %}<div class="btns">
+          {% if d.status == 'received' %}<form method="post" action="/documents/{{ d.id }}/decide"><input type="hidden" name="decision" value="verified"><button class="btn sm good">Verify</button></form>
+          <form method="post" action="/documents/{{ d.id }}/decide" onsubmit="this.notes.value=prompt('What is wrong with it?')||'';return true"><input type="hidden" name="decision" value="rejected"><input type="hidden" name="notes"><button class="btn sm bad">Reject</button></form>{% endif %}
+          {% if d.status in ('requested','rejected') %}<form method="post" action="/documents/{{ d.id }}/decide" onsubmit="this.notes.value=prompt('Why is it not needed?')||'';return true"><input type="hidden" name="decision" value="waived"><input type="hidden" name="notes"><button class="btn sm">Waive</button></form>{% endif %}
+        </div>{% endif %}</td>
+      </tr>{% else %}<tr><td colspan="4" class="muted small">No checklist yet.</td></tr>{% endfor %}
+    </table>
+    {% if staff and s == 'hr_discussion' %}
+    <div class="btns" style="margin-top:10px">
+      {% if doc_sum.missing %}<form method="post" action="/applications/{{ a.id }}/documents/request">
+        <input type="hidden" name="reminder" value="{{ 1 if a.docs_requested_at else 0 }}">
+        <button class="btn primary">✉️ {{ 'Send reminder' if a.docs_requested_at else 'Request documents by email' }} ({{ doc_sum.missing|length }})</button></form>{% endif %}
+      <form method="post" action="/applications/{{ a.id }}/documents/add" class="btns"><input type="text" name="name" placeholder="Add another document…" required style="width:200px"><button class="btn sm">Add</button></form>
+    </div>
+    <h3 style="margin-top:16px">HR discussion</h3>
+    <form method="post" action="/applications/{{ a.id }}/hr-discussion/save">
+      <textarea name="hr_discussion_notes" placeholder="Notes from the HR discussion: expectations, joining, terms agreed…">{{ a.hr_discussion_notes or '' }}</textarea>
+      <div class="row3"><div><label class="f">Agreed CTC</label><input type="text" name="hr_ctc" value="{{ a.hr_ctc or a.expected_ctc or '' }}"></div>
+        <div><label class="f">Designation</label><input type="text" name="hr_designation" value="{{ a.hr_designation or a.job_title }}"></div>
+        <div><label class="f">Joining date</label><input type="date" name="hr_joining_date" value="{{ a.hr_joining_date or '' }}"></div></div>
+      <button class="btn" style="margin-top:8px">Save HR discussion</button>
+    </form>
+    <h3 style="margin-top:16px">Raise RFA</h3>
+    {% if doc_sum.all_verified %}
+    <form method="post" action="/applications/{{ a.id }}/rfa">
+      <div class="row3"><div><label class="f">Proposed CTC *</label><input type="text" name="proposed_ctc" required value="{{ a.hr_ctc or a.expected_ctc or '' }}"></div>
+      <div><label class="f">Designation</label><input type="text" name="proposed_designation" value="{{ a.hr_designation or a.job_title }}"></div>
+      <div><label class="f">Joining date</label><input type="date" name="proposed_joining_date" value="{{ a.hr_joining_date or '' }}"></div></div>
+      <label class="f">Justification</label><textarea name="justification" placeholder="Summary of interview feedback, why hire, CTC rationale">{{ a.hr_discussion_notes or '' }}</textarea>
+      <button class="btn primary" style="margin-top:8px">Raise RFA (HR → Finance → CEO)</button>
+    </form>
+    {% else %}<div class="small muted">🔒 Available once every document is verified or waived{% if doc_sum.to_verify %} — waiting for HR to verify: {{ doc_sum.to_verify|join(', ') }}{% endif %}{% if doc_sum.missing %} — still missing: {{ doc_sum.missing|join(', ') }}{% endif %}.</div>{% endif %}
+    {% endif %}
+  </div>{% endif %}
+
+  {% if rfa %}
+  <div class="card"><h2>8 · RFA — Request for Approval</h2>
+    <div class="kv small" style="margin-bottom:10px"><div>Proposed CTC</div><div>{{ rfa.proposed_ctc }}</div><div>Designation</div><div>{{ rfa.proposed_designation }}</div>
+      <div>Joining</div><div>{{ rfa.proposed_joining_date or '-' }}</div><div>Justification</div><div>{{ rfa.justification or '-' }}</div></div>
+    {{ chain(rfa_chain, user) }}
+    {% if rfa.status == 'approved' and not offer and user.role in ('HR','ADMIN') %}
+    <h3>9 · Release offer</h3>
+    <form method="post" action="/applications/{{ a.id }}/offer">
+      <div class="row3"><div><label class="f">CTC</label><input type="text" name="ctc" value="{{ rfa.proposed_ctc }}" required></div>
+      <div><label class="f">Designation</label><input type="text" name="designation" value="{{ rfa.proposed_designation }}"></div>
+      <div><label class="f">Joining date</label><input type="date" name="joining_date" value="{{ rfa.proposed_joining_date or '' }}"></div></div>
+      <button class="btn good" style="margin-top:8px">Release offer</button>
+    </form>{% endif %}
+  </div>{% endif %}
+
+  {% if offer %}
+  <div class="card"><h2>9 · Offer & onboarding {{ status(offer.status) }}</h2>
+    <div class="kv small"><div>CTC</div><div>{{ offer.ctc }}</div><div>Designation</div><div>{{ offer.designation }}</div><div>Joining</div><div>{{ offer.joining_date or '-' }}</div>
+    <div>Released</div><div>{{ offer.released_at }}</div>{% if offer.onboarded_at %}<div>Onboarded</div><div>{{ offer.onboarded_at }}</div>{% endif %}</div>
+    {% if user.role in ('HR','ADMIN') and offer.status in ('released','accepted') %}
+    <div class="btns" style="margin-top:10px">
+      {% if offer.status == 'released' %}<form method="post" action="/applications/{{ a.id }}/offer-status"><input type="hidden" name="status" value="accepted"><button class="btn">Offer accepted</button></form>{% endif %}
+      <form method="post" action="/applications/{{ a.id }}/offer-status"><input type="hidden" name="status" value="joined"><button class="btn good">Joined → Onboarded</button></form>
+      <form method="post" action="/applications/{{ a.id }}/offer-status"><input type="hidden" name="status" value="declined"><button class="btn bad">Declined</button></form>
+    </div>{% endif %}
+  </div>{% endif %}
+
+  {% set w = wa.conv %}
+  <div class="card" id="whatsapp">
+    <div class="head" style="margin-bottom:6px"><h2>💬 WhatsApp</h2>
+      <div class="btns">
+        <span class="badge {{ 'b-good' if w and w.opted_in and not w.opted_out else 'b-bad' if w and w.opted_out else '' }}">{{ wa.label }}</span>
+        {% if w and w.opted_in and not w.opted_out %}<span class="badge {{ 'b-warn' if w.mode == 'human' else 'b-good' if wa.bot_on else '' }}">{{ '👤 Recruiter' if w.mode == 'human' else ('🤖 Bot answering' if wa.bot_on else '🤖 Bot off') }}</span>{% endif %}
+      </div></div>
+    {% if not wa.configured %}<div class="small muted" style="margin-bottom:8px">WhatsApp isn't set up yet (Settings → <a href="/settings?tab=whatsapp">WhatsApp</a>) — messages are only logged here.</div>{% endif %}
+    {% if w and w.mode == 'human' and w.handover_reason %}<div class="flash err small" style="margin:0 0 10px">Needs a recruiter: {{ w.handover_reason }}{% if w.handover_at %} ({{ w.handover_at[:16] }}){% endif %}</div>{% endif %}
+    {% if staff %}
+    <form method="post" action="/applications/{{ a.id }}/whatsapp/consent" class="btns" style="margin-bottom:10px">
+      <input type="text" name="phone" value="{{ (w.phone if w and w.phone else a.phone) or '' }}" placeholder="+91 98765 43210" style="width:170px">
+      <input type="hidden" name="consent" value="{{ '0' if w and w.consent else '1' }}">
+      <button class="btn sm">{{ '☐ Remove consent' if w and w.consent else '☑ Candidate agreed to WhatsApp' }}</button>
+    </form>
+    {% if w and w.consent and not w.opted_out %}<div class="btns" style="margin-bottom:10px">
+      {% if not w.opted_in %}<form method="post" action="/applications/{{ a.id }}/whatsapp/template"><input type="hidden" name="which" value="optin"><button class="btn sm primary">{{ 'Resend' if w.optin_sent_at else 'Send' }} opt-in message</button></form>
+      {% else %}
+        {% if not wa.window %}<form method="post" action="/applications/{{ a.id }}/whatsapp/template"><input type="hidden" name="which" value="followup"><button class="btn sm">Send follow-up template</button></form>{% endif %}
+        <form method="post" action="/applications/{{ a.id }}/whatsapp/takeover"><input type="hidden" name="mode" value="{{ 'bot' if w.mode == 'human' else 'human' }}">
+          <button class="btn sm {{ 'good' if w.mode == 'human' else 'bad' }}">{{ '🤖 Hand back to the bot' if w.mode == 'human' else '👤 Take over (pause the bot)' }}</button></form>
+      {% endif %}</div>{% endif %}
+    {% endif %}
+    <div class="chat">
+      {% for m in wa_msgs %}
+      <div class="msg {{ m.direction }}"><div class="bubble">{% if m.template %}<span class="small muted">[template {{ m.template }}]</span><br>{% endif %}{{ m.body or '' }}
+        {% if m.media_path %}<div><a class="small" href="/whatsapp/messages/{{ m.id }}/file">📎 {{ m.media_name }}</a></div>
+          {% if staff and docs and m.direction == 'in' %}<form method="post" action="/whatsapp/messages/{{ m.id }}/file-as" class="btns" style="margin-top:4px">
+            <select name="doc_id" style="width:auto;font-size:12px">{% for d in docs if d.status != 'verified' %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select><button class="btn sm">Save as document</button></form>{% endif %}{% endif %}</div>
+        <div class="meta">{{ m.created_at[5:16] }} · {{ m.sent_by or ('candidate' if m.direction == 'in' else '') }}{% if m.direction == 'out' %} · {{ m.status }}{% endif %}{% if m.error %} · <span style="color:var(--bad)">{{ m.error }}</span>{% endif %}</div></div>
+      {% else %}<div class="muted small">No WhatsApp messages yet.</div>{% endfor %}
+    </div>
+    {% if staff and w and w.opted_in and not w.opted_out %}
+      {% if wa.window %}<form method="post" action="/applications/{{ a.id }}/whatsapp/send" class="btns" style="margin-top:10px">
+        <input type="text" name="text" placeholder="Write a WhatsApp reply…" style="flex:1" required><button class="btn primary">Send</button></form>
+        {% if w.mode == 'bot' and wa.bot_on %}<div class="small muted">Tip: take over first so the bot doesn't reply at the same time.</div>{% endif %}
+      {% else %}<div class="small muted" style="margin-top:8px">More than 24 h since the candidate's last message: only the approved follow-up template can be sent. When they reply, free-form messages open again.</div>{% endif %}
+    {% endif %}
+  </div>
+
+  {% if emails %}<div class="card"><h2>Emails</h2>
+    {% for e in emails %}<details style="margin-bottom:6px"><summary class="small">{{ e.created_at }} · {{ e.subject }} {{ status(e.status) }} <span class="muted">via {{ e.channel }}</span></summary><pre class="jd small">{{ e.body }}</pre>{% if e.error %}<div class="small" style="color:var(--bad)">{{ e.error }}</div>{% endif %}</details>{% endfor %}
+  </div>{% endif %}
+
+  {% if staff and s in ('on_hold','rejected') %}
+  <div class="card"><h2>Reopen</h2><form method="post" action="/applications/{{ a.id }}/stage" class="btns">
+    <select name="stage" style="width:auto">{% for st,l in STAGES %}<option value="{{ st }}">{{ l }}</option>{% endfor %}</select><button class="btn">Move</button></form></div>
+  {% endif %}
+
+  <div class="card" id="notes"><h2>Notes & timeline</h2>
+    <form method="post" action="/applications/{{ a.id }}/note" class="btns" style="margin-bottom:14px">
+      <input type="text" name="body" placeholder="Add a note — call summary, availability, anything…" style="flex:1" required>
+      <button class="btn">Add note</button></form>
+    <ul class="tl">
+    {% for t in timeline %}
+      <li class="{{ t.kind }}"><div class="when">{{ t.at }} · {{ t.who or '' }}{% if t.status %} · {{ t.status }}{% endif %}</div>
+        <b class="small">{{ t.title }}</b>
+        {% if t.kind == 'email' %}<details><summary class="small muted">to {{ t.to }}</summary><pre class="jd small">{{ t.body }}</pre>{% if t.error %}<div class="small" style="color:var(--bad)">{{ t.error }}</div>{% endif %}</details>
+        {% elif t.body %}<div class="small">{{ t.body }}</div>{% endif %}</li>
+    {% else %}<li><span class="muted small">Nothing yet.</span></li>{% endfor %}
+    </ul>
+  </div>
+</div>
+</div>
+{% endblock %}

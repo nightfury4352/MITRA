@@ -1,0 +1,7 @@
+Rohan Das | rohan.das@example.com | Kolkata
+Frontend Developer - 4 years
+UI Engineer at PixelWorks (2020 - present): React, TypeScript, Redux, CSS, Figma handoff
+Built design system used by 12 product teams. Some Node.js/Express for BFF APIs.
+Skills: React, TypeScript, JavaScript, HTML, CSS, Node.js, Jest
+Education: B.Sc Computer Science, Calcutta University
+Notice period: 90 days

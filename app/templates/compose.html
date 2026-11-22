@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Email {{ a.name }}{% endblock %}
+{% block content %}
+<a href="/applications/{{ a.id }}" class="small">← {{ a.name }}</a>
+<h1>✉️ Email {{ a.name }}</h1>
+<div class="sub">{{ a.job_title }} · {{ STAGE_LABEL[a.stage] }}</div>
+<div class="grid" style="grid-template-columns: 260px 1fr">
+  <div class="card">
+    <h2>Templates</h2>
+    {% for t2 in templates_list %}
+      <a class="btn sm {{ 'primary' if t2.kind == t }}" style="display:block;margin-bottom:6px;text-align:left" href="?t={{ t2.kind }}">{{ t2.name }}</a>
+    {% endfor %}
+    {% if claude_ok %}<a class="btn sm" style="display:block;margin-top:10px" href="?t=outreach&ai=1">✨ AI-personalised outreach</a>{% endif %}
+    <a class="small" href="/settings?tab=templates" style="display:block;margin-top:10px">Edit templates →</a>
+  </div>
+  <form class="card" method="post" action="/applications/{{ a.id }}/email">
+    <input type="hidden" name="kind" value="{{ t }}">
+    <label class="f">To</label><input type="email" name="to_email" value="{{ a.email or '' }}" required>
+    <label class="f">Subject</label><input type="text" name="subject" value="{{ subject }}" required>
+    <label class="f">Message</label><textarea name="body" style="min-height:300px" required>{{ body }}</textarea>
+    <label class="f">Send via</label>
+    <select name="channel" style="max-width:420px">
+      <option value="smtp" {% if not smtp_ok %}disabled{% endif %} {% if channel == 'smtp' %}selected{% endif %}>Email (SMTP){% if not smtp_ok %} — set up in Settings{% endif %}</option>
+      <option value="flow" {% if not flow_ok %}disabled{% endif %} {% if channel == 'flow' %}selected{% endif %}>Outlook via Copilot / Power Automate{% if not flow_ok %} — set up in Settings{% endif %}</option>
+      <option value="manual" {% if channel == 'manual' %}selected{% endif %}>I'll send it myself — just log it</option>
+    </select>
+    {% if t == 'rejection' %}<div class="small muted" style="margin-top:6px">Sending this also marks the candidate as rejected.</div>{% endif %}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Send</button><a class="btn" href="/applications/{{ a.id }}">Cancel</a></div>
+  </form>
+</div>
+{% endblock %}

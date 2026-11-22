@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Zoho diagnostics{% endblock %}
+{% block content %}
+<a href="/settings?tab=zoho" class="small">← Zoho settings</a>
+<h1>Zoho diagnostics</h1>
+<div class="sub">Raw samples of what your Zoho account returns. If applicants are not coming through, this shows which field names your edition uses.</div>
+<div class="card"><pre class="jd small" style="max-height:none">{{ data }}</pre></div>
+{% endblock %}

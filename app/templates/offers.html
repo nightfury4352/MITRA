@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Offers{% endblock %}
+{% block content %}
+<h1>Offers & onboarding</h1>
+{% if rfas %}<div class="card"><h2>RFA approved — ready to release offer</h2><table>
+{% for r in rfas %}<tr><td><a href="/applications/{{ r.aid }}">{{ r.name }}</a></td><td>{{ r.title }}</td><td>{{ r.proposed_ctc }}</td><td><a class="btn sm primary" href="/applications/{{ r.aid }}">Release offer</a></td></tr>{% endfor %}</table></div>{% endif %}
+<div class="card">
+{% if rows %}<table><tr><th>Candidate</th><th>Job</th><th>CTC</th><th>Designation</th><th>Joining</th><th>Status</th><th>Released</th></tr>
+{% for r in rows %}<tr><td><a href="/applications/{{ r.aid }}">{{ r.name }}</a></td><td>{{ r.title }}</td><td>{{ r.ctc }}</td><td>{{ r.designation }}</td><td>{{ r.joining_date or '-' }}</td><td>{{ status(r.status) }}</td><td class="small muted">{{ r.released_at }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">No offers yet.</div>{% endif %}
+</div>
+{% endblock %}

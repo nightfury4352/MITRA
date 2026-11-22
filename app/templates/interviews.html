@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status, score %}
+{% block title %}Interviews{% endblock %}
+{% block content %}
+<div class="head"><div><h1>📅 Interviews</h1><div class="sub">Schedule from any candidate (📅 Schedule). Invites go out with a calendar attachment.</div></div>
+  <a class="btn" href="/tracker">Open candidate tracker →</a></div>
+{% for label, rows in groups.items() %}{% if rows %}
+<div class="card" {% if label == 'Needs feedback' %}style="border-color:#ffd8a8;background:#fff9f0"{% endif %}>
+  <h2>{{ label }} <span class="muted small">({{ rows|length }})</span></h2>
+  <table>
+  {% for r in rows %}
+  <tr>
+    <td style="width:190px" class="small"><b>{{ r.when }}</b><div class="muted">{{ r.duration_min or 45 }} min · {{ r.mode }}</div></td>
+    <td>{{ score(r.ai_score) }}</td>
+    <td><a href="/applications/{{ r.aid }}"><b>{{ r.name }}</b></a><div class="small muted">{{ r.title }} · Round {{ r.round }} · {{ r.panel_names or 'panel not set' }}</div></td>
+    <td>{% if r.meeting_link %}<a class="btn sm" href="{{ r.meeting_link }}" target="_blank" rel="noopener">Join ↗</a>{% endif %}
+        {% if r.invite_sent %}<span class="badge b-good" data-tip="Invite emailed">invited</span>{% endif %}</td>
+    <td style="text-align:right;white-space:nowrap">
+      {% if r.result == 'scheduled' %}
+        {% if label == 'Needs feedback' %}<a class="btn sm primary" href="/applications/{{ r.aid }}#interviews">Add feedback</a>{% endif %}
+        {% if user.role in ('HR','RECRUITER','ADMIN') %}
+        <details style="display:inline-block;position:relative"><summary class="btn sm">Reschedule</summary>
+          <form method="post" action="/interviews/{{ r.id }}/reschedule" class="card" style="position:absolute;right:0;z-index:5;width:300px;text-align:left;margin-top:6px">
+            <label class="f">New date</label><input type="date" name="date" required>
+            <label class="f">Time</label><input type="time" name="time" required>
+            <label class="f"><input type="checkbox" name="notify_candidate" value="1" checked> Email candidate the new time</label>
+            <input type="hidden" name="channel" value="{{ channel }}">
+            <button class="btn primary sm" style="margin-top:8px">Save</button>
+          </form></details>
+        <form method="post" action="/interviews/{{ r.id }}/cancel" class="inline"><button class="btn sm bad">Cancel</button></form>
+        {% endif %}
+      {% else %}{{ status(r.result) }} {% if r.rating %}<b>{{ r.rating }}/5</b>{% endif %}{% endif %}
+    </td>
+  </tr>{% endfor %}
+  </table>
+</div>{% endif %}{% endfor %}
+{% if not groups.values()|select|list %}<div class="card empty">No interviews yet. Open a candidate in the <a href="/tracker">tracker</a> and click 📅 Schedule.</div>{% endif %}
+{% endblock %}

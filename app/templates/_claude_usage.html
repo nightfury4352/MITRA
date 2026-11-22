@@ -1,0 +1,107 @@
+{# Claude API usage dashboard — included on Settings → Claude AI. Every request the app sends is logged. #}
+{% macro money(v) %}${{ '%.2f'|format(v or 0) if (v or 0) >= 0.01 or not v else '%.4f'|format(v) }}{% endmacro %}
+{% macro num(v) %}{{ '{:,}'.format(v|int) if v else 0 }}{% endmacro %}
+{% set t = u.totals %}
+<div class="card" id="usage">
+  <div class="chart-title" style="margin-bottom:4px">
+    <h2 style="font-size:18px;margin:0">📈 Claude API usage</h2>
+    <div class="btns">
+      <a class="btn sm" href="/settings/claude-usage.csv">⬇ Download every call (CSV)</a>
+      <a class="btn sm" href="https://console.anthropic.com/settings/usage" target="_blank" rel="noopener">Official usage in Anthropic Console ↗</a>
+    </div>
+  </div>
+  <p class="small muted" style="margin:0 0 14px">Every request this app sends to Claude is logged before it goes out — including retries, failures and
+    requests interrupted by a restart. Current key: <b>{{ u.current_key }}</b>. Costs are <b>estimates</b> from list prices; your Anthropic Console is the actual bill.</p>
+  {% if u.estimated and u.estimated.n %}
+  <div class="tip small" style="margin-bottom:14px">ℹ️ <b>{{ u.estimated.n }} call(s) between {{ (u.estimated.a or '')[:16] }} and {{ (u.estimated.b or '')[:16] }}</b> happened before this
+    tracking was switched on. They were added afterwards from the ranking records: the time, candidate and job are exact, but their tokens and cost are
+    <b>rough estimates</b> (marked <span class="badge b-warn">estimated</span>). Any automatic retries or failed attempts from that window were never captured,
+    so check that period in the <a href="https://console.anthropic.com/settings/usage" target="_blank" rel="noopener">Anthropic Console</a>. Everything after it is logged exactly.</div>
+  {% endif %}
+
+  <div class="kpis">
+    <div class="kpi"><div class="lab">Today</div><div class="val">{{ num(t.today.calls) }}</div><div class="delta">calls · {{ money(t.today.cost) }}</div></div>
+    <div class="kpi"><div class="lab">Last 7 days</div><div class="val">{{ num(t.week.calls) }}</div><div class="delta">calls · {{ money(t.week.cost) }}</div></div>
+    <div class="kpi"><div class="lab">This month</div><div class="val">{{ money(t.month.cost) }}</div>
+      <div class="delta">{{ num(t.month.calls) }} calls{% if u.budget %} · budget {{ money(u.budget) }}{% endif %}</div>
+      {% if u.budget %}{% set pct = (t.month.cost / u.budget * 100) %}
+      <div class="prog" style="margin-top:6px" data-tip="{{ pct|round|int }}% of monthly budget"><i style="width:{{ [pct, 100]|min }}%;background:{{ '#e34948' if pct >= 100 else ('#eda100' if pct >= 80 else '#2a78d6') }}"></i></div>{% endif %}
+    </div>
+    <div class="kpi"><div class="lab">All time</div><div class="val">{{ num(t.all.calls) }}</div>
+      <div class="delta">{{ money(t.all.cost) }} · <span style="color:{{ 'var(--bad)' if t.all.failed else 'inherit' }}">{{ t.all.failed }} failed</span>{% if t.all.in_flight %} · {{ t.all.in_flight }} running{% endif %}</div></div>
+  </div>
+
+  <div class="grid g3" style="margin-bottom:14px">
+    <div class="stat"><b>{{ num(t.all.inp) }}</b><span>input tokens</span></div>
+    <div class="stat"><b>{{ num(t.all.outp) }}</b><span>output tokens</span></div>
+    <div class="stat"><b>{{ num(t.all.cr) }} / {{ num(t.all.cw) }}</b><span>cache read / write tokens</span></div>
+  </div>
+
+  <div class="card" style="margin:0 0 14px;box-shadow:none">
+    <div class="chart-title"><h2>Calls per day</h2>
+      <span>{% for d in [7,14,30,90] %}<a href="?tab=ai&days={{ d }}#usage" style="margin-left:8px;{{ 'font-weight:700' if uf.days == d }}">{{ d }}d</a>{% endfor %}</span></div>
+    <div class="vbar" role="img" aria-label="Claude API calls per day">
+      {% for d in u.daily %}
+      <div class="b" data-tip="<b>{{ d.label }}</b><br>{{ d.calls }} call{{ '' if d.calls == 1 else 's' }}{% if d.failed %} ({{ d.failed }} failed){% endif %}<br>{{ '{:,}'.format(d.tokens|int) }} tokens · ${{ '%.4f'|format(d.cost) }}">
+        {% if d.calls and d.calls == u.daily_max %}<em>{{ d.calls }}</em>{% endif %}
+        <i class="{{ 'zero' if not d.calls }}" style="height:{{ (d.calls / u.daily_max * 100)|round(1) if d.calls else 1.5 }}%"></i></div>
+      {% endfor %}
+    </div>
+    <div class="xlab">{% for d in u.daily %}<span>{{ d.label[:2] if loop.index0 % ((u.daily|length // 10) or 1) == 0 or loop.last else '' }}</span>{% endfor %}</div>
+  </div>
+
+  <div class="grid g2" style="margin-bottom:14px">
+    <div>
+      <h3>By feature</h3>
+      {% if u.by_purpose %}<table>
+        <tr><th>Feature</th><th>Calls</th><th>Failed</th><th>Tokens in / out</th><th>Avg time</th><th>Est. cost</th></tr>
+        {% for p in u.by_purpose %}<tr>
+          <td><a href="?tab=ai&purpose={{ p.purpose }}#calls">{{ u.labels.get(p.purpose, p.purpose) }}</a>{% if p.searches %}<div class="small muted">{{ p.searches }} web searches</div>{% endif %}</td>
+          <td>{{ p.calls }}</td><td>{{ p.failed or 0 }}</td>
+          <td class="small">{{ num(p.inp) }} / {{ num(p.outp) }}</td>
+          <td class="small">{{ ((p.avg_ms or 0) / 1000)|round(1) }}s</td><td><b>{{ money(p.cost) }}</b></td></tr>{% endfor %}
+      </table>{% else %}<div class="muted small">No calls yet.</div>{% endif %}
+    </div>
+    <div>
+      <h3>By API key</h3>
+      {% if u.by_key %}<table><tr><th>Key</th><th>Calls</th><th>Est. cost</th><th>Used</th></tr>
+        {% for k in u.by_key %}<tr><td><a href="?tab=ai&key={{ k.key_hint|urlencode }}#calls">{{ k.key_hint }}</a>{% if k.key_hint == u.current_key %} <span class="badge b-good">current</span>{% endif %}</td>
+          <td>{{ k.calls }}</td><td>{{ money(k.cost) }}</td><td class="small muted">{{ (k.first or '')[:10] }} → {{ (k.last or '')[:10] }}</td></tr>{% endfor %}</table>
+      {% else %}<div class="muted small">No calls yet.</div>{% endif %}
+      <h3>By model & status</h3>
+      <div class="btns small">{% for m in u.by_model %}<span class="badge">{{ m.model }} · {{ m.calls }}</span>{% endfor %}
+        {% for s2 in u.by_status %}<a class="badge {{ 'b-good' if s2.status == 'ok' else ('b-warn' if s2.status == 'in_flight' else 'b-bad') }}" href="?tab=ai&status={{ s2.status }}#calls">{{ s2.status|replace('_',' ') }} · {{ s2.n }}</a>{% endfor %}</div>
+    </div>
+  </div>
+
+  <div id="calls">
+    <div class="chart-title"><h2>Every call ({{ u.total_rows }}{% if uf.purpose or uf.status or uf.key %} matching{% endif %})</h2>
+      <form method="get" class="btns small">
+        <input type="hidden" name="tab" value="ai">
+        <select name="purpose" style="width:auto" onchange="this.form.submit()"><option value="">All features</option>
+          {% for k2, l2 in u.labels.items() %}<option value="{{ k2 }}" {% if uf.purpose == k2 %}selected{% endif %}>{{ l2 }}</option>{% endfor %}</select>
+        <select name="status" style="width:auto" onchange="this.form.submit()"><option value="">Any status</option>
+          {% for s3 in ['ok','error','refused','cut_off','interrupted','in_flight'] %}<option value="{{ s3 }}" {% if uf.status == s3 %}selected{% endif %}>{{ s3|replace('_',' ') }}</option>{% endfor %}</select>
+        {% if uf.purpose or uf.status or uf.key %}<a class="btn sm" href="?tab=ai#calls">Clear</a>{% endif %}
+      </form></div>
+    {% if u.rows %}
+    <table>
+      <tr><th>#</th><th>When</th><th>Feature</th><th>For</th><th>Status</th><th>Tokens in / out</th><th>Time</th><th>Est. cost</th></tr>
+      {% for r in u.rows %}<tr>
+        <td class="small muted">{{ r.id }}</td>
+        <td class="small" style="white-space:nowrap">{{ r.created_at }}</td>
+        <td class="small">{{ u.labels.get(r.purpose, r.purpose) }}{% if r.attempt > 1 %} <span class="badge b-warn" data-tip="Automatic retry">retry {{ r.attempt }}</span>{% endif %}{% if r.estimated %} <span class="badge b-warn" data-tip="Made before tracking existed — tokens and cost estimated">estimated</span>{% endif %}</td>
+        <td class="small">{% if r.application_id %}<a href="/applications/{{ r.application_id }}">{{ r.cand_name or r.detail }}</a>{% elif r.job_id %}<a href="/jobs/{{ r.job_id }}">{{ r.job_title or r.detail }}</a>{% else %}{{ r.detail or '' }}{% endif %}</td>
+        <td><span class="badge {{ 'b-good' if r.status == 'ok' else ('b-warn' if r.status == 'in_flight' else 'b-bad') }}" {% if r.error %}data-tip="{{ r.error|e }}"{% endif %}>{{ r.status|replace('_',' ') }}{% if r.http_status and r.http_status != 200 %} {{ r.http_status }}{% endif %}</span>
+          {% if r.error %}<div class="small" style="color:var(--bad);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.error }}</div>{% endif %}</td>
+        <td class="small">{{ num(r.input_tokens) }} / {{ num(r.output_tokens) }}{% if r.cache_read_tokens %}<div class="muted">cache {{ num(r.cache_read_tokens) }}</div>{% endif %}{% if r.web_searches %}<div class="muted">{{ r.web_searches }} searches</div>{% endif %}</td>
+        <td class="small">{{ ((r.duration_ms or 0) / 1000)|round(1) }}s</td>
+        <td class="small" data-tip="{{ r.model_used or r.model_requested }}{% if r.request_id %}<br>request {{ r.request_id }}{% endif %}">{{ money(r.cost_usd) }}</td></tr>{% endfor %}
+    </table>
+    {% if u.pages > 1 %}<div class="btns" style="margin-top:10px">
+      {% if u.page > 1 %}<a class="btn sm" href="?tab=ai&purpose={{ uf.purpose }}&status={{ uf.status }}&key={{ uf.key|urlencode }}&page={{ u.page - 1 }}#calls">← Newer</a>{% endif %}
+      <span class="small muted">page {{ u.page }} of {{ u.pages }}</span>
+      {% if u.page < u.pages %}<a class="btn sm" href="?tab=ai&purpose={{ uf.purpose }}&status={{ uf.status }}&key={{ uf.key|urlencode }}&page={{ u.page + 1 }}#calls">Older →</a>{% endif %}</div>{% endif %}
+    {% else %}<div class="empty">No Claude API calls yet. They'll appear here the moment the app sends one.</div>{% endif %}
+  </div>
+</div>

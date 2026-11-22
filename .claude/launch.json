@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mitra",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-ExecutionPolicy", "Bypass", "-File", ".\\run.ps1"],
+      "port": 8001
+    },
+    {
+      "name": "mitra-demo",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-ExecutionPolicy", "Bypass", "-Command", "$env:MITRA_DB = Join-Path $env:TEMP 'mitra-demo\\demo.db'; $env:MITRA_SAFE_MODE = '1'; New-Item -ItemType Directory -Force (Split-Path $env:MITRA_DB) | Out-Null; & (Join-Path $env:LOCALAPPDATA 'MITRA\\venv\\Scripts\\python.exe') -m uvicorn app.main:app --host 127.0.0.1 --port 8002"],
+      "port": 8002
+    },
+    {
+      "name": "mitra-wa-demo",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-ExecutionPolicy", "Bypass", "-Command", "$env:MITRA_DB = Join-Path $env:TEMP 'mitra-wa-demo\\demo.db'; $env:MITRA_SAFE_MODE = '1'; & (Join-Path $env:LOCALAPPDATA 'MITRA\\venv\\Scripts\\python.exe') -m uvicorn app.main:app --host 127.0.0.1 --port 8003"],
+      "port": 8003
+    }
+  ]
+}

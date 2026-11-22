@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}New requisition{% endblock %}
+{% block content %}
+<h1>New job requisition</h1>
+<div class="sub">Raised by the Head of Department. HR will add role type, budget and the JD in the next step.</div>
+<form class="card" method="post" action="/requisitions/from-email" style="max-width:820px">
+  <h2>🤖 Got the opening by email? Let MITRA Agent read it</h2>
+  <p class="small muted" style="margin-top:0">Paste the HOD's email. The agent fills in the title, department, experience, skills, headcount, location and the MPP code, using the AI engine selected in Settings.</p>
+  <textarea name="email_text" placeholder="Paste the HOD's requisition email here…" style="min-height:140px" required></textarea>
+  <div class="row"><div><label class="f">MPP code (if it's not in the email)</label><input type="text" name="mpp_code" placeholder="e.g. MPP-2026-ENG-014"></div><div></div></div>
+  <div class="btns" style="margin-top:12px"><button class="btn primary">✨ Create requisition from email</button></div>
+</form>
+<form class="card" method="post" action="/requisitions" style="max-width:820px">
+  <h2>…or fill it in yourself</h2>
+  <div class="row">
+    <div><label class="f">Job title *</label><input type="text" name="title" required placeholder="e.g. Senior Python Developer"></div>
+    <div><label class="f">MPP code</label><input type="text" name="mpp_code" placeholder="Manpower plan code, e.g. MPP-2026-ENG-014"></div>
+  </div>
+  <div class="row">
+    <div><label class="f">Department</label><input type="text" name="department" placeholder="Engineering"></div>
+    <div><label class="f">Location</label><input type="text" name="location" placeholder="Bengaluru / Remote"></div>
+  </div>
+  <div class="row3">
+    <div><label class="f">Min experience (years)</label><input type="number" step="0.5" name="min_exp" value="0"></div>
+    <div><label class="f">Max experience (years)</label><input type="number" step="0.5" name="max_exp" value="5"></div>
+    <div><label class="f">Headcount</label><input type="number" name="headcount" value="1" min="1"></div>
+  </div>
+  <label class="f">Must-have skills (comma separated)</label><input type="text" name="must_have_skills" placeholder="Python, FastAPI, SQL, AWS">
+  <label class="f">Nice-to-have skills</label><input type="text" name="nice_to_have_skills" placeholder="Docker, Kubernetes">
+  <label class="f">Justification / details of the vacancy</label><textarea name="justification" placeholder="Replacement / new project / team expansion…"></textarea>
+  <div class="btns" style="margin-top:14px">
+    <button class="btn primary" name="action" value="submit">Submit to HR</button>
+    <button class="btn" name="action" value="draft">Save draft</button>
+  </div>
+</form>
+{% endblock %}

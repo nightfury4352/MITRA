@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status, chain, activity %}
+{% block title %}{{ r.title }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><a href="/requisitions" class="small">← Requisitions</a>
+  <h1>{{ r.title }} {{ status(r.status) }}</h1>
+  <div class="sub">#{{ r.id }} · {{ r.department or '' }} · raised by {{ r.hod_name or '-' }} on {{ r.created_at }}</div></div>
+  <div class="btns">
+    {% if r.status == 'draft' and user.role in ('HOD','ADMIN') %}
+    <form method="post" action="/requisitions/{{ r.id }}/submit"><button class="btn primary">Submit to HR</button></form>{% endif %}
+    {% if job %}<a class="btn primary" href="/jobs/{{ job.id }}">Open job →</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Requisition (HOD)</h2>
+    <div class="kv">
+      <div>MPP code</div><div>{% if r.mpp_code %}<b>{{ r.mpp_code }}</b>{% else %}<span class="muted">not set — HR adds it in the JRF</span>{% endif %}</div>
+      <div>Experience</div><div>{{ r|exp }}</div>
+      <div>Headcount</div><div>{{ r.headcount }}</div>
+      <div>Location</div><div>{{ r.location or '-' }}</div>
+      <div>Must-have skills</div><div>{{ r.must_have_skills or '-' }}</div>
+      <div>Nice to have</div><div>{{ r.nice_to_have_skills or '-' }}</div>
+      <div>Justification</div><div>{{ r.justification or '-' }}</div>
+    </div>
+    {% if r.source_email %}<details style="margin-top:10px"><summary class="small">📧 Original HOD email</summary><pre class="jd small">{{ r.source_email }}</pre></details>{% endif %}
+  </div>
+  <div class="card">
+    <h2>JRF approval — HR → Finance → CEO</h2>
+    {{ chain(appr_chain, user) }}
+    {% if r.status == 'rejected' and user.role in ('HR','ADMIN') %}<p class="small muted">Rejected. Edit the JRF below and resubmit to restart the chain.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card" id="jrf">
+  <h2>Job Requisition Form (HR)</h2>
+  {% set editable = user.role in ('HR','ADMIN') and r.status in ('submitted','draft','rejected') %}
+  {% if editable %}
+  <form method="post" action="/requisitions/{{ r.id }}/jrf">
+    <div class="row3">
+      <div><label class="f">Role type *</label>
+        <select name="role_type" required>
+          {% for v,l in [('ONSITE','Onsite role'),('MIT','MIT role'),('CONTRACT','Contract role')] %}
+          <option value="{{ v }}" {% if r.role_type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select></div>
+      <div><label class="f">Budget min (CTC)</label><input type="text" name="budget_min" value="{{ r.budget_min or '' }}" placeholder="e.g. 12 LPA"></div>
+      <div><label class="f">Budget max (CTC)</label><input type="text" name="budget_max" value="{{ r.budget_max or '' }}" placeholder="e.g. 18 LPA"></div>
+    </div>
+    <div class="row3">
+      <div><label class="f">Title</label><input type="text" name="title" value="{{ r.title }}"></div>
+      <div><label class="f">MPP code *</label><input type="text" name="mpp_code" value="{{ r.mpp_code or '' }}" placeholder="Manpower plan code"></div>
+      <div><label class="f">Location</label><input type="text" name="location" value="{{ r.location or '' }}"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Min exp</label><input type="number" step="0.5" name="min_exp" value="{{ r.min_exp }}"></div>
+      <div><label class="f">Max exp</label><input type="number" step="0.5" name="max_exp" value="{{ r.max_exp }}"></div>
+    </div>
+    <label class="f">Must-have skills</label><input type="text" name="must_have_skills" value="{{ r.must_have_skills or '' }}">
+    <label class="f">Nice-to-have skills</label><input type="text" name="nice_to_have_skills" value="{{ r.nice_to_have_skills or '' }}">
+    <label class="f">Job description * <button class="btn sm" formaction="/requisitions/{{ r.id }}/draft-jd" formnovalidate style="margin-left:8px">✨ Draft JD with AI</button></label>
+    <textarea name="jd_text" style="min-height:260px">{{ r.jd_text or '' }}</textarea>
+    <div class="btns" style="margin-top:14px">
+      <button class="btn primary" name="action" value="submit">Raise JRF for approval</button>
+      <button class="btn" name="action" value="save">Save</button>
+    </div>
+  </form>
+  {% else %}
+    <div class="kv" style="margin-bottom:12px">
+      <div>MPP code</div><div>{{ r.mpp_code or '-' }}</div>
+      <div>Role type</div><div>{{ r.role_type or '-' }}</div>
+      <div>Budget</div><div>{{ r.budget_min or '-' }} – {{ r.budget_max or '-' }}</div>
+    </div>
+    {% if r.jd_text %}<pre class="jd">{{ r.jd_text }}</pre>{% else %}<div class="muted">HR hasn't filled the JRF yet{% if user.role not in ('HR','ADMIN') %} (switch to HR to fill it){% endif %}.</div>{% endif %}
+  {% endif %}
+</div>
+
+<div class="card"><h2>History</h2>{{ activity(log) }}</div>
+{% endblock %}

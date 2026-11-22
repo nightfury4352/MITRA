@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+uploads/
+.env
+
+# Private: the raw Claude session export contains Zoho tokens and candidate emails
+docs/session-history/*.zip
+
+# Transfer packs and backups made by scripts/make_transfer_zip.py (they include the database)
+*-transfer-*.zip
+*-backup-*.db
+
+# Local data folders: backups, the resume inbox and generated test data (has the owner's contact details)
+backups/
+resume-inbox/
+test-data/
+
+# Local-only Claude settings
+.claude/settings.local.json

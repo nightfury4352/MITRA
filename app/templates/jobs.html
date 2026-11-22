@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>💼 Jobs & ranking</h1><div class="sub">Click a job to see its applicants ranked best-first.</div></div>
+  <div class="btns">
+    {% if zoho_ok and user.role in ('HR','RECRUITER','ADMIN') %}
+    <form method="post" action="/setup/zoho/sync-now"><button class="btn">⟳ Sync with Zoho</button></form>{% endif %}
+    {% if user.role in ('HR','RECRUITER','ADMIN') %}<a class="btn primary" href="/jobs/new">+ New job</a>{% endif %}
+  </div>
+</div>
+{% if rows %}
+<div class="jobcards">
+{% for j in rows %}
+  <a class="jobcard" href="/jobs/{{ j.id }}" style="color:inherit;text-decoration:none">
+    <div class="head" style="margin:0"><h3>{{ j.title }}</h3>{{ status(j.status) }}</div>
+    <div class="small muted">{{ j.location or 'Location —' }} · {{ j.role_type or '' }} · {{ j|exp }}</div>
+    <div class="nums">
+      <div><b>{{ j.n }}</b><span>applicants</span></div>
+      <div><b>{{ j.ranked or 0 }}</b><span>ranked</span></div>
+      <div><b style="color:var(--good)">{{ j.good or 0 }}</b><span>good matches</span></div>
+    </div>
+    <div class="small">LinkedIn: {{ status(j.posting_status) }} {% if j.zoho_job_id %}<span class="badge">Zoho</span>{% endif %}</div>
+  </a>
+{% endfor %}
+</div>
+{% else %}<div class="card empty">No jobs yet. Connect Zoho, approve a JRF, or create one with “+ New job”.</div>{% endif %}
+{% endblock %}

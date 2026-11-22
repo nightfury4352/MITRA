@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}MITRA{% endblock %} · MITRA</title>
+<link rel="stylesheet" href="/static/style.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+{% from "_macros.html" import nav %}
+<div class="layout">
+  <aside class="side">
+    <div class="brand" title="Mobily Infotech Recruitment AI">MI<span>TRA</span><small>Mobily Infotech Recruitment AI</small></div>
+    <nav>
+      <div class="sec">Overview</div>
+      {{ nav("/", "📊", "Dashboard", path) }}
+      <div class="sec">Recruiting</div>
+      {{ nav("/jobs", "💼", "Jobs & ranking", path) }}
+      {{ nav("/tracker", "⭐", "Candidate tracker", path) }}
+      {{ nav("/candidates", "👥", "All candidates", path) }}
+      {{ nav("/find", "🔍", "Find online", path) }}
+      <div class="sec">Engage</div>
+      {{ nav("/interviews", "📅", "Interviews", path) }}
+      {{ nav("/communications", "✉️", "Communications", path) }}
+      <div class="sec">Workflow</div>
+      <a href="/agent" class="{% if path.startswith('/agent') %}on{% endif %}"><span><i>🤖</i>MITRA Agent</span><span class="pill {{ 'ok' if agent_on else 'off' }}">{{ 'ON' if agent_on else 'OFF' }}</span></a>
+      {{ nav("/requisitions", "📝", "Requisitions (JRF)", path) }}
+      <a href="/approvals" class="{% if path.startswith('/approvals') %}on{% endif %}"><span><i>✅</i>Approvals</span>{% if pending_count %}<span class="pill">{{ pending_count }}</span>{% endif %}</a>
+      {{ nav("/offers", "🎉", "Offers & onboarding", path) }}
+      <div class="sec">Admin</div>
+      {{ nav("/settings", "⚙️", "Settings", path) }}
+      {{ nav("/api-docs", "🧩", "API docs (Copilot)", path) }}
+    </nav>
+    <form class="whoami" method="post" action="/switch-user">
+      <label>Acting as</label>
+      <select name="user_id" onchange="this.form.submit()">
+        {% for u in users %}<option value="{{ u.id }}" {% if u.id == user.id %}selected{% endif %}>{{ u.name }}</option>{% endfor %}
+      </select>
+    </form>
+  </aside>
+  <main>
+    {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+    {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<div id="tip" class="tooltip" role="tooltip" hidden></div>
+<script>
+// one shared hover tooltip for any element with data-tip (charts, badges)
+(function () {
+  const tip = document.getElementById('tip');
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest('[data-tip]'); if (!el) return;
+    tip.innerHTML = el.getAttribute('data-tip'); tip.hidden = false;
+  });
+  document.addEventListener('mousemove', e => {
+    if (tip.hidden) return;
+    const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+    tip.style.left = x + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+  });
+  document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) tip.hidden = true; });
+})();
+</script>
+</body>
+</html>

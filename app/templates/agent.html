@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}MITRA Agent{% endblock %}
+{% block content %}
+{% set on = s.get('agent_enabled') == '1' %}
+{% set admin = user.role in ('HR','ADMIN') %}
+<div class="head">
+  <div><h1>🤖 MITRA Agent</h1>
+    <div class="sub">Runs HR's recruitment flow automatically. Approvals always stay with HR, Finance and the CEO.</div></div>
+  {% if admin %}<form method="post" action="/agent/switch"><input type="hidden" name="on" value="{{ '0' if on else '1' }}">
+    <button class="switch {{ 'on' if on }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-label="MITRA Agent" data-tip="Click to turn {{ 'off' if on else 'on' }}"><i></i></button></form>{% endif %}
+</div>
+
+<div class="card">
+  <div class="flash {{ 'ok' if on else 'err' }} small" style="margin:0 0 10px">
+    {% if on %}<b>ON</b> — the agent checks every {{ s.get('agent_interval_minutes', '5') }} minute(s){% if last_run %} · last run {{ last_run }}{% endif %}.
+    {% else %}<b>OFF</b> — the agent does nothing. Use <b>Preview</b> to see what it would do, then switch it on (top right).{% endif %}
+  </div>
+  <ol class="flowsteps">
+    <li><b>Requisition from HOD</b> — paste the HOD's email on <a href="/requisitions/new">New requisition</a>; the agent reads it and captures the <b>MPP code</b>.</li>
+    <li><b>Raise JRF</b> → <b>JRF approval</b>: HR → Finance → CEO.</li>
+    <li><b>Once approved, start working</b> — job opened, LinkedIn post drafted and sent for HR review.</li>
+    <li><b>Once selected</b> (3 interviews passed) — <b>collect documents</b> before the HR discussion; reminders when overdue.</li>
+    <li><b>Verify documents</b> — the agent pre-checks each file; <b>HR verifies</b>.</li>
+    <li><b>Raise RFA</b> → <b>RFA approval</b>: HR → Finance → CEO.</li>
+    <li><b>Once approved, release the offer.</b></li>
+  </ol>
+  <div class="btns" style="margin-top:10px">
+    <form method="post" action="/agent/preview"><button class="btn">👁 Preview — what would it do now?</button></form>
+    {% if on and admin %}<form method="post" action="/agent/run"><button class="btn primary">▶ Run now</button></form>{% endif %}
+  </div>
+</div>
+
+{% if preview is not none %}
+<div class="card"><h2>👁 Preview (nothing was done)</h2>
+  {% if preview %}<table><tr><th>Step</th><th>What it would do</th><th></th></tr>
+  {% for i in preview %}<tr><td class="small">{{ i.kind|replace('_',' ') }}</td><td class="small">{{ i.summary }}</td>
+    <td>{% if i.status == 'waiting' %}<span class="badge b-warn">needs a person</span>{% endif %} <a class="small" href="{{ i.link }}">open</a></td></tr>{% endfor %}</table>
+  {% else %}<div class="muted small">Nothing to do right now.</div>{% endif %}
+</div>{% endif %}
+
+{% if admin %}
+{% set ion = inbox.enabled %}
+<div class="card" id="inbox">
+  <div class="head" style="margin:0 0 8px"><h2>📂 Resume inbox folder</h2>
+    <form method="post" action="/inbox/settings"><input type="hidden" name="switch" value="{{ '0' if ion else '1' }}">
+    <button class="switch {{ 'on' if ion }}" role="switch" aria-checked="{{ 'true' if ion else 'false' }}" aria-label="Resume inbox" data-tip="Click to turn {{ 'off' if ion else 'on' }}"><i></i></button></form></div>
+  <div class="flash {{ 'ok' if ion else 'err' }} small" style="margin:0 0 10px">
+    {% if ion %}<b>ON</b> — MITRA checks the folder every {{ s.get('inbox_interval_seconds', '60') }} s{% if inbox.last_scan %} · last check {{ inbox.last_scan }}{% endif %}.{% if inbox.waiting %} {{ inbox.waiting }} file(s) waiting.{% endif %}
+    {% else %}<b>OFF</b> — files dropped in the folder are not imported.{% if inbox.waiting %} {{ inbox.waiting }} file(s) waiting.{% endif %}{% endif %}</div>
+  <div class="small muted" style="margin-bottom:8px">Each open job has its own folder: <code>{{ inbox.folder }}\&lt;Job title&gt; #&lt;id&gt;</code>. Drop .pdf / .docx / .txt resumes into a job's folder: MITRA imports each one (name, email and phone read from the resume), moves it to <code>_imported</code>, and ranks it if auto-ranking is ON. With the agent's outreach step ON, good matches are then contacted automatically.</div>
+  <form method="post" action="/inbox/settings">
+    <div class="row3">
+      <div style="grid-column:span 2"><label class="f">Folder (empty = default)</label><input type="text" name="inbox_folder" value="{{ s.get('inbox_folder', '') }}" placeholder="{{ inbox.folder }}"></div>
+      <div><label class="f">Check every (seconds)</label><input type="number" min="10" name="inbox_interval_seconds" value="{{ s.get('inbox_interval_seconds', '60') }}"></div>
+    </div>
+    <div class="btns" style="margin-top:12px"><button class="btn primary">Save & create job folders</button>
+      <button class="btn" formaction="/inbox/scan">Check folder now</button></div>
+  </form>
+</div>
+
+<form class="card" method="post" action="/agent/settings">
+  <h2>What the agent may do</h2>
+  {% for key, label in steps %}
+  <label class="chk"><input type="checkbox" name="{{ key }}" value="1" {% if s.get(key, '1') == '1' %}checked{% endif %}> {{ label }}</label>
+  {% endfor %}
+  <div class="row3" style="margin-top:6px">
+    <div><label class="f">Outreach: max candidates per run</label><input type="number" min="1" name="agent_outreach_per_run" value="{{ s.get('agent_outreach_per_run', '20') }}"></div>
+    <div style="grid-column:span 2"><label class="chk" style="margin-top:26px"><input type="checkbox" name="agent_outreach_whatsapp" value="1" {% if s.get('agent_outreach_whatsapp') == '1' %}checked{% endif %}> Outreach also starts WhatsApp: treat the candidate's resume phone number as agreeing to WhatsApp (sends the opt-in template). Use only when candidates agreed to WhatsApp contact when applying.</label></div>
+  </div>
+  <div class="small muted">Shortlist score is set in Settings → Ranking (now {{ s.get('shortlist_threshold', '70') }}). Outreach wording: Settings → Email templates (“Outreach”).</div>
+  <div class="row3" style="margin-top:10px">
+    <div><label class="f">Check every (minutes)</label><input type="number" min="1" name="agent_interval_minutes" value="{{ s.get('agent_interval_minutes', '5') }}"></div>
+    <div><label class="f">Remind after (hours)</label><input type="number" min="1" name="agent_reminder_hours" value="{{ s.get('agent_reminder_hours', '24') }}"></div>
+    <div><label class="f">Documents due in (days)</label><input type="number" min="1" name="doc_due_days" value="{{ s.get('doc_due_days', '5') }}"></div>
+  </div>
+  <label class="f">Documents to collect before the HR discussion (one per line)</label>
+  <textarea name="document_checklist" style="min-height:170px">{{ s.get('document_checklist', '') }}</textarea>
+  <div class="small muted">Applies to candidates who reach the HR discussion from now on. Email wording: Settings → Email templates (“Documents before the HR discussion”).</div>
+  <div class="btns" style="margin-top:12px"><button class="btn primary">Save</button></div>
+</form>
+{% endif %}
+
+{% if admin %}
+{% set won = s.get('agent_whatsapp') == '1' %}
+<div class="card" id="whatsapp">
+  <div class="head" style="margin:0 0 8px"><h2>💬 WhatsApp bot</h2>
+    <form method="post" action="/agent/whatsapp"><input type="hidden" name="switch" value="{{ '0' if won else '1' }}">
+    <button class="switch {{ 'on' if won }}" role="switch" aria-checked="{{ 'true' if won else 'false' }}" aria-label="WhatsApp bot" data-tip="Click to turn {{ 'off' if won else 'on' }}"><i></i></button></form></div>
+  <form method="post" action="/agent/whatsapp">
+  <div class="flash {{ 'ok' if won and on else 'err' }} small" style="margin:0 0 10px">
+    {% if won and on %}<b>ON</b> — the bot replies to candidates who opted in{% if not wa_ready %}, but WhatsApp isn't set up yet (<a href="/settings?tab=whatsapp">Settings → WhatsApp</a>), so messages are only logged{% endif %}.
+    {% elif won %}Switched on, but the MITRA Agent itself is OFF, so the bot stays quiet.
+    {% else %}<b>OFF</b> — incoming WhatsApp messages are stored on the candidate page for a recruiter; nothing is sent automatically.{% endif %}</div>
+  <div class="small muted" style="margin-bottom:8px">It always hands the chat to a recruiter for salary / budget questions, complaints, offer questions, rescheduling, “not interested”, questions it can't answer from the JD, two unclear replies in a row, or when the candidate asks for a person. It never approves anything or verifies documents. STOP always ends WhatsApp for that candidate.</div>
+  {% for key, label in wa_steps %}
+  <label class="chk"><input type="checkbox" name="{{ key }}" value="1" {% if s.get(key, '1') == '1' %}checked{% endif %}> {{ label }}</label>
+  {% endfor %}
+  <h3 style="margin-top:12px">Interview slots the bot may offer</h3>
+  <div class="row3">
+    <div><label class="f">Days</label><input type="text" name="wa_slot_weekdays" value="{{ s.get('wa_slot_weekdays', '') }}"></div>
+    <div><label class="f">Start times (24 h)</label><input type="text" name="wa_slot_times" value="{{ s.get('wa_slot_times', '') }}"></div>
+    <div><label class="f">Slots offered at once</label><input type="number" min="1" max="6" name="wa_slot_count" value="{{ s.get('wa_slot_count', '3') }}"></div>
+  </div>
+  <div class="row3">
+    <div><label class="f">Earliest slot (hours from now)</label><input type="number" min="1" name="wa_slot_min_hours" value="{{ s.get('wa_slot_min_hours', '18') }}"></div>
+    <div><label class="f">Interview length (minutes)</label><input type="number" min="1" name="wa_interview_minutes" value="{{ s.get('wa_interview_minutes', '45') }}"></div>
+    <div><label class="f">Joining link (optional)</label><input type="text" name="wa_meeting_link" value="{{ s.get('wa_meeting_link', '') }}" placeholder="Teams / Meet link"></div>
+  </div>
+  <div class="small muted">Slots that clash with an interview already booked are skipped. After the bot books one, add the panel on the candidate page.</div>
+  <div class="btns" style="margin-top:12px"><button class="btn primary">Save</button></div>
+  </form>
+</div>
+{% endif %}
+
+<div class="card"><h2>Agent activity</h2>
+  {% if actions %}<table><tr><th>When</th><th>Step</th><th>Status</th><th>What happened</th></tr>
+  {% for a in actions %}<tr><td class="small muted">{{ a.created_at }}</td><td class="small">{{ a.kind|replace('_',' ') }}</td>
+    <td>{% if a.status == 'waiting' %}<span class="badge b-warn">needs a person</span>{% else %}{{ status(a.status) }}{% endif %}</td>
+    <td class="small"><a href="{{ a.link }}">{{ a.summary }}</a></td></tr>{% endfor %}</table>
+  {% else %}<div class="muted small">No activity yet.</div>{% endif %}
+</div>
+{% endblock %}
