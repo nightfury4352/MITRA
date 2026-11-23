@@ -126,6 +126,11 @@ def tracker(job_id=None, starred_only=False):
     return cols
 
 
+# dashboard "Applicant ageing" chart: (label, from day, to day — None = no upper end)
+AGEING_BUCKETS = [("0–15 days", 0, 15), ("16–30 days", 16, 30), ("31–60 days", 31, 60),
+                  ("61–90 days", 61, 90), ("91–150 days", 91, 150), ("150+ days", 151, None)]
+
+
 def _days_since(ts):
     try:
         return (datetime.now() - datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S")).days
@@ -347,6 +352,16 @@ def dashboard_stats():
         d = (now - timedelta(days=i)).date()
         days.append({"date": d.strftime("%Y-%m-%d"), "label": d.strftime("%d %b"), "short": d.strftime("%d"),
                      "dow": d.strftime("%a")[0], "n": counts.get(d.strftime("%Y-%m-%d"), 0)})
+    # applicant ageing: days since the application arrived, for applicants still in the pipeline
+    ageing = [{"label": lab, "lo": lo, "hi": hi, "n": 0} for lab, lo, hi in AGEING_BUCKETS]
+    for r in db.query("SELECT created_at FROM applications WHERE stage NOT IN ('rejected','withdrawn','onboarded')"):
+        age = _days_since(r["created_at"] or "")
+        if age is None:
+            continue
+        for b in ageing:
+            if b["lo"] <= age and (b["hi"] is None or age <= b["hi"]):
+                b["n"] += 1
+                break
     # funnel: how many reached at least each step
     stage_counts = {r["stage"]: r["n"] for r in db.query("SELECT stage, COUNT(*) n FROM applications GROUP BY stage")}
     idx = {s: i for i, s in enumerate(STAGE_ORDER)}
@@ -371,6 +386,6 @@ def dashboard_stats():
                          FROM applications a JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id
                          WHERE a.ai_recommendation IN ('strong_match','good_match') AND a.stage IN ('new','ranked','shortlisted')
                          ORDER BY a.ai_score DESC LIMIT 6""")
-    return {"k": k, "days": days, "funnel": funnel, "match": match, "sources": sources, "jobs": jobs, "to_act": to_act,
+    return {"k": k, "days": days, "ageing": ageing, "ageing_max": max([b["n"] for b in ageing] + [1]), "funnel": funnel, "match": match, "sources": sources, "jobs": jobs, "to_act": to_act,
             "days_max": max([d["n"] for d in days] + [1]), "funnel_max": max([n for _, n in funnel] + [1]),
             "sources_max": max([s["n"] for s in sources] + [1])}

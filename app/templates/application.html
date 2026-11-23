@@ -14,7 +14,7 @@
     {% set _ = bits.append('source: ' ~ (a.source or '-')) %}
     <div class="sub">{{ bits|join(' · ') }}</div></div>
   <div class="btns">
-    {% if a.resume_file %}<a class="btn" href="/resume/{{ a.candidate_id }}">Download resume</a>{% endif %}
+    {% if a.resume_file %}<a class="btn" href="#resume">📄 View resume</a>{% endif %}
     {% if staff %}
     <form method="post" action="/applications/{{ a.id }}/rerank"><button class="btn">Re-rank</button></form>
     {% if s not in ('rejected','withdrawn','onboarded') %}
@@ -68,7 +68,24 @@
     {% elif a.rank_status == 'error' %}<div class="flash err small">{{ a.rank_error }}</div>
     {% else %}<div class="muted">Ranking {{ a.rank_status }}… <a href="">refresh</a></div>{% endif %}
   </div>
-  <div class="card"><details><summary>Resume text</summary><pre class="jd" style="margin-top:10px">{{ a.resume_text or 'No text extracted.' }}</pre></details></div>
+  {% set rf = (a.resume_file or '')|lower %}
+  {% set rk = 'pdf' if rf.endswith('.pdf') else 'docx' if rf.endswith('.docx') else 'image' if rf.endswith(('.png','.jpg','.jpeg','.gif','.webp')) else 'text' if rf.endswith(('.txt','.md')) else 'other' %}
+  <div class="card" id="resume">
+    <div class="head" style="margin-bottom:8px"><h2>📄 Resume</h2>
+      {% if a.resume_file %}<div class="btns">
+        {% if rk != 'other' %}<a class="btn sm" href="/resume/{{ a.candidate_id }}/view" target="_blank" rel="noopener">Open in new tab ↗</a>{% endif %}
+        <a class="btn sm" href="/resume/{{ a.candidate_id }}">Download</a></div>{% endif %}</div>
+    {% if not a.resume_file %}<div class="muted small">No resume document was submitted — only the text below{% if a.source %} (source: {{ a.source }}){% endif %}.</div>
+    {% elif rk == 'image' %}<img src="/resume/{{ a.candidate_id }}/view" alt="Resume of {{ a.name }}" style="width:100%;border:1px solid var(--line);border-radius:6px">
+    {% elif rk == 'other' %}<div class="small muted">This file type ({{ rf.rsplit('.', 1)[-1] }}) can't be shown in the browser — use Download. The extracted text is below.</div>
+    {% else %}
+      {# no sandbox attribute: some embedded browsers refuse sandboxed frames; the DOCX page is escaped and served
+         with a no-script Content-Security-Policy, text files are served as text/plain with nosniff #}
+      <iframe class="resume-frame" src="/resume/{{ a.candidate_id }}/view" title="Resume of {{ a.name }}" loading="lazy"></iframe>
+      <div class="small muted" style="margin-top:6px">{{ 'Word file shown as a page (layout simplified) — Download for the original.' if rk == 'docx' else 'The original document as submitted.' }}</div>
+    {% endif %}
+    <details style="margin-top:10px"><summary class="small">Resume text (what the AI read)</summary><pre class="jd" style="margin-top:10px">{{ a.resume_text or 'No text extracted.' }}</pre></details>
+  </div>
 </div>
 
 <!-- ===== RIGHT: workflow actions ===== -->

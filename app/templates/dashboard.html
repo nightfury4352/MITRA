@@ -25,17 +25,17 @@
 </div>
 
 <div class="grid" style="grid-template-columns: 2fr 1fr; margin-bottom:16px">
-  <!-- applicants per day -->
+  <!-- applicant ageing: days since the application arrived (still in the pipeline) -->
   <div class="card" style="margin:0">
-    <div class="chart-title"><h2>New applicants</h2><span>last 14 days · {{ d.days|sum(attribute='n') }} total</span></div>
-    <div class="vbar" role="img" aria-label="Applicants per day for the last 14 days">
-      {% for day in d.days %}
-      <div class="b" data-tip="<b>{{ day.label }}</b><br>{{ day.n }} applicant{{ '' if day.n == 1 else 's' }}">
-        {% if day.n and (day.n == d.days_max or loop.last) %}<em>{{ day.n }}</em>{% endif %}
-        <i class="{{ 'zero' if not day.n }}" style="height:{{ (day.n / d.days_max * 100)|round(1) if day.n else 1.5 }}%"></i>
+    <div class="chart-title"><h2>Applicant ageing</h2><span>days since applying · {{ d.ageing|sum(attribute='n') }} in the pipeline</span></div>
+    <div class="vbar ageing" role="img" aria-label="Applicants still in the pipeline by days since they applied: {% for b in d.ageing %}{{ b.label }} {{ b.n }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for b in d.ageing %}
+      <div class="b" data-tip="<b>{{ b.label }}</b><br>{{ b.n }} applicant{{ '' if b.n == 1 else 's' }}">
+        {% if b.n %}<em>{{ b.n }}</em>{% endif %}
+        <i class="{{ 'zero' if not b.n }}" style="height:{{ (b.n / d.ageing_max * 100)|round(1) if b.n else 1.5 }}%"></i>
       </div>{% endfor %}
     </div>
-    <div class="xlab">{% for day in d.days %}<span>{{ day.short if loop.index0 % 2 == 0 or loop.last else '' }}</span>{% endfor %}</div>
+    <div class="xlab">{% for b in d.ageing %}<span>{{ b.label|replace(' days', '') }}</span>{% endfor %}</div>
   </div>
 
   <!-- match quality -->

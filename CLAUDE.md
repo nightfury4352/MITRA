@@ -93,6 +93,11 @@ RFA approvals → offer → onboarding).
   `whatsapp.assign_number` (moves messages, optionally links the number), `move_message` (misrouted reply on a shared
   number), `dismiss_number` (spam), chat export `/applications/{id}/whatsapp/export.txt`. A number linked to a candidate
   WITHOUT consent now stores inbound messages in that chat but processes nothing (no opt-in/STOP/bot). Never sends.
+- Dashboard: "New applicants" (last 14 days) replaced by "Applicant ageing" — active applications by days since
+  applying, buckets `engage.AGEING_BUCKETS` (0–15, 16–30, 31–60, 61–90, 91–150, 150+; owner asked for 0–15, 30–60,
+  60–90, 150+ and the gaps were filled so nobody is hidden).
+- Candidate page "📄 Resume" card shows the submitted document: `/resume/{cid}/view` (`app/resume_view.py`) — PDF /
+  images / text inline, DOCX rendered to escaped HTML with python-docx under a no-script CSP; other types download only.
 
 ## State as of 2026-11-22 (later)
 - Owner reset the portal for a fresh test: full backup in `backups\2026-11-22-before-reset\` (mitra.db + uploads),

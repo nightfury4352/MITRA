@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 
-from . import access, agent, claude_usage, copilot_api, db, documents, engage, flows, inbox, live, local_llm, models_catalog, mailer, ranking, resume_parser, sourcing, whatsapp, workflow as wf, zoho  # noqa: E402
+from . import access, agent, claude_usage, copilot_api, db, documents, engage, flows, inbox, live, local_llm, models_catalog, mailer, ranking, resume_parser, resume_view, sourcing, whatsapp, workflow as wf, zoho  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(title="MITRA")
@@ -465,8 +465,7 @@ def app_detail(request: Request, aid: int):
     return render(request, "application.html", **ctx)
 
 
-@app.get("/resume/{cid}")
-def resume_file(cid: int):
+def _resume_path(cid):
     c = db.one("SELECT resume_file FROM candidates WHERE id=?", (cid,))
     if not c or not c["resume_file"]:
         raise HTTPException(404, "No resume file stored")
@@ -475,7 +474,34 @@ def resume_file(cid: int):
         path = os.path.join(db.UPLOAD_DIR, os.path.basename(path.replace("\\", "/")))
     if not os.path.exists(path):
         raise HTTPException(404, "Resume file not found in the uploads folder")
+    return path
+
+
+@app.get("/resume/{cid}")
+def resume_file(cid: int):
+    path = _resume_path(cid)
     return FileResponse(path, filename=os.path.basename(path))
+
+
+@app.get("/resume/{cid}/view")
+def resume_view_file(cid: int):
+    """The resume shown inside the candidate page: PDF / image / text inline, DOCX as a read-only HTML page."""
+    path = _resume_path(cid)
+    k = resume_view.kind(path)
+    if k == "docx":
+        name = db.one("SELECT name FROM candidates WHERE id=?", (cid,))["name"]
+        try:
+            page = resume_view.docx_html(path, title=f"Resume — {name}")
+        except Exception as e:
+            raise HTTPException(422, f"This Word file couldn't be shown ({e}). Use Download instead.")
+        # the page is built from the file's text (escaped); no scripts allowed in it
+        return HTMLResponse(page, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+                                           "X-Content-Type-Options": "nosniff"})
+    ext = os.path.splitext(path)[1].lower()
+    if k in ("pdf", "image", "text"):
+        return FileResponse(path, media_type=resume_view.INLINE_TYPES[ext], filename=os.path.basename(path),
+                            content_disposition_type="inline", headers={"X-Content-Type-Options": "nosniff"})
+    raise HTTPException(415, f"{ext or 'This'} files can't be shown in the browser. Use Download instead.")
 
 
 @app.post("/applications/{aid}/stage")

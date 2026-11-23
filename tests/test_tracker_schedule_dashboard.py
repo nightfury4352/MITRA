@@ -79,6 +79,23 @@ with c:
     print("kpis:", {k: d["k"][k] for k in ("open_jobs", "applicants", "applicants_7d", "good_matches", "interviews_week", "emails_7d")})
     print("funnel:", d["funnel"]); print("match:", d["match"]); print("today bucket:", d["days"][-1])
     assert d["days"][-1]["n"] >= 4
+    # applicant ageing buckets (days since applying, still in the pipeline)
+    from datetime import datetime as _dt, timedelta as _td
+    before = {b["label"]: b["n"] for b in d["ageing"]}
+    jid = db.one("SELECT job_id FROM applications WHERE id=?", (ids[1],))["job_id"]
+    for age in (20, 75, 120, 200):
+        cid = db.insert("candidates", {"name": f"Aged {age}", "email": f"aged{age}@example.com"})
+        db.insert("applications", {"candidate_id": cid, "job_id": jid, "stage": "ranked",
+                                   "created_at": (_dt.now() - _td(days=age)).strftime("%Y-%m-%d %H:%M:%S")})
+    cid = db.insert("candidates", {"name": "Aged rejected", "email": "agedr@example.com"})
+    db.insert("applications", {"candidate_id": cid, "job_id": jid, "stage": "rejected",
+                               "created_at": (_dt.now() - _td(days=200)).strftime("%Y-%m-%d %H:%M:%S")})
+    after = {b["label"]: b["n"] for b in engage.dashboard_stats()["ageing"]}
+    assert list(after) == ["0–15 days", "16–30 days", "31–60 days", "61–90 days", "91–150 days", "150+ days"]
+    assert {k: after[k] - before[k] for k in after} == {"0–15 days": 0, "16–30 days": 1, "31–60 days": 0,
+                                                        "61–90 days": 1, "91–150 days": 1, "150+ days": 1}, after
+    page = c.get("/").text
+    assert "Applicant ageing" in page and "150+" in page
     ok(c.get("/"), "dashboard render")
     # auto-rank on key save
     queued = []
