@@ -68,8 +68,16 @@ def render(request, name, **ctx):
                pending_count=len(wf.pending_for_role(user["role"])), msg=request.query_params.get("msg"),
                err=request.query_params.get("err"), path=request.url.path,
                zoho_on=zoho.configured(), ai_on=ranking.configured(), agent_on=agent.enabled(),
-               zoho_last_sync=db.get_setting("zoho_last_sync"))
+               zoho_last_sync=db.get_setting("zoho_last_sync"),
+               wa_unmatched=_wa_unmatched())
     return templates.TemplateResponse(request, name, ctx)
+
+
+def _wa_unmatched():
+    try:
+        return db.one("SELECT COUNT(DISTINCT phone) n FROM wa_messages WHERE application_id IS NULL")["n"]
+    except Exception:
+        return 0
 
 
 def back(url, msg=None, err=None):
@@ -964,6 +972,70 @@ def wa_file_as(request: Request, mid: int, doc_id: int = Form(...)):
         m = db.one("SELECT application_id FROM wa_messages WHERE id=?", (mid,))
         return back(f"/applications/{m['application_id'] if m else 0}#whatsapp", err=str(e))
     return back(f"/applications/{aid}#documents", "File saved as the document — HR still verifies it.")
+
+
+@app.get("/whatsapp", response_class=HTMLResponse)
+def wa_inbox(request: Request, q: str = ""):
+    require(current_user(request), "HR", "RECRUITER")
+    data = whatsapp.inbox()
+    if q.strip():
+        k = q.strip().lower()
+        data["conversations"] = [cv for cv in data["conversations"]
+                                 if k in (cv["name"] or "").lower() or k in (cv["job_title"] or "").lower()
+                                 or k.replace(" ", "").lstrip("+") in (cv["phone"] or "")]
+    return render(request, "whatsapp_inbox.html", q=q, wa=data, wa_ready=whatsapp.configured(), bot=whatsapp.bot_on())
+
+
+@app.get("/applications/{aid}/whatsapp/export.txt")
+def wa_export(request: Request, aid: int):
+    """The complete WhatsApp chat of one candidate as a text file (staff only)."""
+    import re
+    from fastapi.responses import Response
+    require(current_user(request), "HR", "RECRUITER")
+    a = get_app(aid)
+    lines = [f"WhatsApp chat — {a['name']} — {a['job_title']}",
+             f"Exported {db.now()} from MITRA", ""]
+    for m in whatsapp.messages(aid, limit=100000):
+        who = "Candidate" if m["direction"] == "in" else (m["sent_by"] or "MITRA")
+        body = (f"[template {m['template']}] " if m["template"] else "") + (m["body"] or "")
+        if m["media_name"]:
+            body += f" [file: {m['media_name']}]"
+        lines.append(f"{m['created_at']}  {who}: {body}" + (f"  ({m['status']})" if m["direction"] == "out" else ""))
+    safe = re.sub(r"[^A-Za-z0-9]+", "-", a["name"] or "candidate").strip("-")
+    return Response("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="whatsapp-{safe}-{aid}.txt"'})
+
+
+@app.post("/whatsapp/assign")
+def wa_assign(request: Request, phone: str = Form(...), application_id: int = Form(0), link_number: str = Form("0")):
+    user = current_user(request)
+    require(user, "HR", "RECRUITER")
+    try:
+        n = whatsapp.assign_number(phone, application_id, actor(user), link_number == "1")
+    except ValueError as e:
+        return back("/whatsapp#unknown", err=str(e))
+    return back(f"/applications/{application_id}#whatsapp", f"{n} message(s) added to this candidate's WhatsApp chat."
+                + (" Future messages from this number come here too." if link_number == "1" else ""))
+
+
+@app.post("/whatsapp/messages/{mid}/move")
+def wa_move(request: Request, mid: int, application_id: int = Form(0)):
+    user = current_user(request)
+    require(user, "HR", "RECRUITER")
+    try:
+        old = whatsapp.move_message(mid, application_id, actor(user))
+    except ValueError as e:
+        return back(request.headers.get("referer") or "/whatsapp", err=str(e))
+    return back(f"/applications/{application_id}#whatsapp", "Message moved to this candidate's chat."
+                + (f" (It was on application #{old}.)" if old and old != application_id else ""))
+
+
+@app.post("/whatsapp/dismiss")
+def wa_dismiss(request: Request, phone: str = Form(...)):
+    user = current_user(request)
+    require(user, "HR", "RECRUITER")
+    n = whatsapp.dismiss_number(phone, actor(user))
+    return back("/whatsapp#unknown", f"Removed {n} message(s) from that number.")
 
 
 @app.post("/agent/whatsapp")

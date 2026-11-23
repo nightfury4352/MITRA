@@ -89,6 +89,10 @@ RFA approvals → offer → onboarding).
   (names / work emails only in the DB, never in the repo — the repo is public). No Finance approval limit, so JRF and RFA
   both run all three levels. Backup: `backups\2026-11-23-1313-before-approvers\`. Portal /approvals shows 'All pending — who needs
   to approve'; /api-docs has an 'Approval chain' card.
+- WhatsApp inbox `/whatsapp` (HR/Recruiter): all chats, unmatched numbers grouped with resume-number suggestions →
+  `whatsapp.assign_number` (moves messages, optionally links the number), `move_message` (misrouted reply on a shared
+  number), `dismiss_number` (spam), chat export `/applications/{id}/whatsapp/export.txt`. A number linked to a candidate
+  WITHOUT consent now stores inbound messages in that chat but processes nothing (no opt-in/STOP/bot). Never sends.
 
 ## State as of 2026-11-22 (later)
 - Owner reset the portal for a fresh test: full backup in `backups\2026-11-22-before-reset\` (mitra.db + uploads),

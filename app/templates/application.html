@@ -264,9 +264,14 @@
         {% if m.media_path %}<div><a class="small" href="/whatsapp/messages/{{ m.id }}/file">📎 {{ m.media_name }}</a></div>
           {% if staff and docs and m.direction == 'in' %}<form method="post" action="/whatsapp/messages/{{ m.id }}/file-as" class="btns" style="margin-top:4px">
             <select name="doc_id" style="width:auto;font-size:12px">{% for d in docs if d.status != 'verified' %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select><button class="btn sm">Save as document</button></form>{% endif %}{% endif %}</div>
-        <div class="meta">{{ m.created_at[5:16] }} · {{ m.sent_by or ('candidate' if m.direction == 'in' else '') }}{% if m.direction == 'out' %} · {{ m.status }}{% endif %}{% if m.error %} · <span style="color:var(--bad)">{{ m.error }}</span>{% endif %}</div></div>
+        <div class="meta">{{ m.created_at[5:16] }} · {{ m.sent_by or ('candidate' if m.direction == 'in' else '') }}{% if m.direction == 'out' %} · {{ m.status }}{% endif %}{% if m.error %} · <span style="color:var(--bad)">{{ m.error }}</span>{% endif %}</div>
+        {% if staff and m.direction == 'in' %}<details class="small" style="margin-top:2px"><summary class="muted">Wrong candidate?</summary>
+          <form method="post" action="/whatsapp/messages/{{ m.id }}/move" class="btns" style="margin-top:4px">
+            <input type="number" name="application_id" min="1" placeholder="Application #" aria-label="Move to application number" style="width:130px" required>
+            <button class="btn sm">Move message</button></form></details>{% endif %}</div>
       {% else %}<div class="muted small">No WhatsApp messages yet.</div>{% endfor %}
     </div>
+    {% if staff %}<div class="small" style="margin-top:6px">{% if wa_msgs %}<a href="/applications/{{ a.id }}/whatsapp/export.txt">⬇ Download the complete chat</a> · {% endif %}<a href="/whatsapp">WhatsApp inbox</a>{% if wa.unknown %} — <b>{{ wa.unknown }}</b> unmatched message{{ 's' if wa.unknown != 1 }}{% endif %}</div>{% endif %}
     {% if staff and w and w.opted_in and not w.opted_out %}
       {% if wa.window %}<form method="post" action="/applications/{{ a.id }}/whatsapp/send" class="btns" style="margin-top:10px">
         <input type="text" name="text" placeholder="Write a WhatsApp reply…" style="flex:1" required><button class="btn primary">Send</button></form>

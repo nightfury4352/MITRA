@@ -202,7 +202,7 @@
       <button class="btn" formaction="/settings/test/whatsapp">Save & send test</button></div>
   </form>
   {% if wa_unknown %}<div class="card" style="max-width:760px"><h2>Messages from unknown numbers</h2>
-    <div class="small muted">Numbers that don't belong to a candidate marked as agreeing to WhatsApp. Nobody replied to them.</div>
+    <div class="small muted">Numbers that don't belong to a candidate marked as agreeing to WhatsApp. Nobody replied to them. Assign them to a candidate in the <a href="/whatsapp#unknown">WhatsApp inbox</a>.</div>
     <table>{% for m in wa_unknown %}<tr><td class="small muted">{{ m.created_at }}</td><td class="small">…{{ (m.phone or '')[-4:] }}</td><td class="small">{{ m.body }}</td></tr>{% endfor %}</table></div>{% endif %}
   {% endif %}
 

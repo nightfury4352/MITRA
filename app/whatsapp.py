@@ -487,6 +487,106 @@ def file_as_document(msg_id, doc_id, actor):
     return d["application_id"]
 
 
+# ================================================================ inbox (all chats + messages MITRA couldn't match)
+def _last10(num):
+    return re.sub(r"\D", "", num or "")[-10:]
+
+
+def inbox():
+    """Data for the /whatsapp page: every candidate chat, unmatched numbers, shared numbers."""
+    convs = db.query("""SELECT w.*, c.name, c.phone cand_phone, j.title job_title, a.stage,
+                               (SELECT body FROM wa_messages m WHERE m.application_id=w.application_id ORDER BY m.id DESC LIMIT 1) last_body,
+                               (SELECT direction FROM wa_messages m WHERE m.application_id=w.application_id ORDER BY m.id DESC LIMIT 1) last_dir,
+                               (SELECT created_at FROM wa_messages m WHERE m.application_id=w.application_id ORDER BY m.id DESC LIMIT 1) last_at,
+                               (SELECT COUNT(*) FROM wa_messages m WHERE m.application_id=w.application_id) n_msgs
+                        FROM wa_conversations w JOIN applications a ON a.id=w.application_id
+                        JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id
+                        ORDER BY COALESCE(last_at, w.updated_at) DESC""")
+    shared = {r["phone"]: r["n"] for r in db.query(
+        "SELECT phone, COUNT(*) n FROM wa_conversations WHERE consent=1 AND phone<>'' GROUP BY phone HAVING COUNT(*) > 1")}
+    for cv in convs:
+        cv["shared_with"] = shared.get(cv["phone"], 0)
+        cv["needs_person"] = cv["mode"] == "human" or cv["state"] == "handed_over"
+    groups = {}
+    for m in db.query("SELECT * FROM wa_messages WHERE application_id IS NULL ORDER BY id"):
+        g = groups.setdefault(m["phone"] or "?", {"phone": m["phone"], "messages": [], "suggest": []})
+        g["messages"].append(m)
+    candidates = db.query("""SELECT a.id, c.name, c.phone, j.title job_title FROM applications a
+                             JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id
+                             WHERE a.stage NOT IN ('rejected','withdrawn') ORDER BY c.name, a.id""")
+    for g in groups.values():
+        key = _last10(g["phone"])
+        g["suggest"] = [c for c in candidates if key and _last10(c["phone"]) == key]
+        g["last_at"] = g["messages"][-1]["created_at"]
+    unknown = sorted(groups.values(), key=lambda g: g["last_at"] or "", reverse=True)
+    return {"conversations": convs, "unknown": unknown, "candidates": candidates, "shared": shared,
+            "counts": {"chats": len(convs), "unknown_numbers": len(unknown),
+                       "unknown_messages": sum(len(g["messages"]) for g in unknown),
+                       "need_person": sum(1 for cv in convs if cv["needs_person"])}}
+
+
+def assign_number(phone, aid, actor, link_number=True):
+    """A recruiter says which candidate an unknown number belongs to: every unmatched message from that number moves
+    to the candidate's chat. link_number: future messages from it reach this candidate too (the conversation's number
+    is set; the bot still only answers after consent + YES). Nothing is sent to anyone."""
+    a = _app(aid)
+    if not a:
+        raise ValueError("Pick a candidate.")
+    phone = (phone or "").strip()
+    rows = db.query("SELECT id, created_at, media_path FROM wa_messages WHERE phone=? AND application_id IS NULL ORDER BY id", (phone,))
+    if not rows:
+        raise ValueError("There are no unmatched messages from that number any more.")
+    db.execute("UPDATE wa_messages SET application_id=? WHERE phone=? AND application_id IS NULL", (aid, phone))
+    upd = {}
+    if link_number:
+        upd["phone"] = phone
+    last = rows[-1]["created_at"]
+    conv = conversation(aid)
+    if not conv or not conv["last_inbound_at"] or (last or "") > conv["last_inbound_at"]:
+        upd["last_inbound_at"] = last   # keeps the 24-hour reply window right for a manual reply
+    _conv_update(aid, **upd)
+    db.log("application", aid, "whatsapp_messages_assigned",
+           f"{len(rows)} message(s) from number ending {phone[-4:]} assigned" + (", number linked" if link_number else ""), actor)
+    if [r for r in rows if r["media_path"]]:
+        _record("whatsapp", aid, "waiting", f"WhatsApp: {a['name']} — assigned file(s) to file as documents")
+    return len(rows)
+
+
+def move_message(msg_id, aid, actor):
+    """Move one message to another candidate's chat (e.g. a reply from a number shared by two applications)."""
+    m = db.one("SELECT * FROM wa_messages WHERE id=?", (msg_id,))
+    if not m:
+        raise ValueError("Message not found.")
+    if not _app(aid):
+        raise ValueError("Pick a candidate.")
+    if m["application_id"] == aid:
+        return m["application_id"]
+    db.update("wa_messages", msg_id, {"application_id": aid})
+    if m["direction"] == "in":
+        conv = conversation(aid)
+        if not conv or not conv["last_inbound_at"] or (m["created_at"] or "") > conv["last_inbound_at"]:
+            _conv_update(aid, last_inbound_at=m["created_at"])
+    note = f"Message #{msg_id} moved here" + (f" from application #{m['application_id']}" if m["application_id"] else "")
+    db.log("application", aid, "whatsapp_message_moved", note, actor)
+    if m["application_id"]:
+        db.log("application", m["application_id"], "whatsapp_message_moved", f"Message #{msg_id} moved to application #{aid}", actor)
+    return m["application_id"]
+
+
+def dismiss_number(phone, actor):
+    """Spam / not a candidate: unmatched messages from the number are deleted from the inbox (files too)."""
+    rows = db.query("SELECT id, media_path FROM wa_messages WHERE phone=? AND application_id IS NULL", (phone,))
+    for r in rows:
+        if r["media_path"] and os.path.exists(r["media_path"]):
+            try:
+                os.remove(r["media_path"])
+            except OSError:
+                pass
+    db.execute("DELETE FROM wa_messages WHERE phone=? AND application_id IS NULL", (phone,))
+    db.log("system", 0, "whatsapp_unknown_dismissed", f"{len(rows)} message(s) from number ending {(phone or '')[-4:]}", actor)
+    return len(rows)
+
+
 # ================================================================ inbound
 STOP_RE = re.compile(r"^\s*(stop|unsubscribe|opt[\s-]?out)\s*[.!]*\s*$", re.I)
 YES_RE = re.compile(r"^\s*(yes|y|yeah|yep|ok|okay|sure|i agree|agree|haan|ha|start)\b", re.I)
@@ -519,7 +619,10 @@ def handle_message(ev):
         return  # providers retry: never process the same message twice
     phone = normalize_phone(ev["from"]) or ev["from"]
     conv = _find_conv(phone)
-    aid = conv["application_id"] if conv else None
+    # a number linked to a candidate who hasn't agreed (yet): keep the message in their chat, but nothing is
+    # processed — no opt-in, no STOP reply, no bot
+    linked = None if conv else db.one("SELECT * FROM wa_conversations WHERE phone=? ORDER BY updated_at DESC LIMIT 1", (phone,))
+    aid = conv["application_id"] if conv else (linked["application_id"] if linked else None)
     media_path = None
     if ev.get("media_id"):
         try:
@@ -533,6 +636,11 @@ def handle_message(ev):
     db.insert("wa_messages", {"created_at": db.now(), "application_id": aid, "phone": phone, "direction": "in",
                               "kind": ev.get("kind", "text"), "body": ev.get("text", ""), "media_path": media_path,
                               "media_name": ev.get("media_name"), "provider_msg_id": ev["id"], "status": "received"})
+    if not conv and linked:
+        _conv_update(aid, last_inbound_at=db.now())
+        db.log("application", aid, "whatsapp_message_no_consent", "Message kept; no reply until consent is ticked", "whatsapp")
+        _record("whatsapp", aid, "waiting", f"WhatsApp: {_app(aid)['name']} wrote, but WhatsApp consent isn't ticked")
+        return
     if not conv:
         db.log("system", 0, "whatsapp_unknown_number", f"Message from an unknown number ending {phone[-4:]}", "whatsapp")
         return
