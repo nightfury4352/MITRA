@@ -7,6 +7,12 @@ from contextlib import contextmanager
 from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Hosted on Vercel: the code folder is read-only and only /tmp is writable (and wiped when the function restarts),
+# so the database and uploads live in /tmp there. Demo hosting only — data does not persist.
+HOSTED = bool(os.environ.get("VERCEL"))
+if HOSTED and "MITRA_DB" not in os.environ:
+    os.makedirs("/tmp/mitra", exist_ok=True)
+    os.environ["MITRA_DB"] = "/tmp/mitra/mitra.db"
 DB_PATH = os.environ.get("MITRA_DB", os.path.join(BASE_DIR, "mitra.db"))
 # The app was called TalentFlow before 2026-11-21: adopt an old talentflow.db (e.g. a copy synced from another laptop).
 _OLD_DB = os.path.join(BASE_DIR, "talentflow.db")

@@ -1,0 +1,12 @@
+# Not needed to run MITRA on Vercel (keeps the deployment small)
+tests/
+docs/
+scripts/
+backups/
+test-data/
+resume-inbox/
+uploads/
+*.db
+*.zip
+*.ps1
+*.bat

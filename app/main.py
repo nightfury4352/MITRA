@@ -31,8 +31,43 @@ async def copilot_error(request: Request, e: copilot_api.ApiError):
     return copilot_api.error_response(e)
 
 
+_ready = {"done": False}
+
+
+@app.middleware("http")
+async def hosted_guard(request: Request, call_next):
+    """On Vercel (db.HOSTED): the whole app is behind a password (MITRA_ACCESS_KEY, set by the owner in Vercel →
+    Settings → Environment Variables), because MITRA has no real login yet — the 'Acting as' switcher would let anyone
+    be Admin. Webhooks and the Copilot / flow APIs keep their own keys. Also makes sure the tables exist even if the
+    platform skips the startup event."""
+    if not _ready["done"]:
+        startup()
+    if db.HOSTED:
+        p = request.url.path
+        if not (p.startswith("/webhooks/") or p.startswith("/api/copilot/") or p.startswith("/api/flows/")):
+            key = os.environ.get("MITRA_ACCESS_KEY", "")
+            if not key:
+                return HTMLResponse("<h1>MITRA is not open yet</h1><p>The owner must set <code>MITRA_ACCESS_KEY</code> in "
+                                    "Vercel → Project → Settings → Environment Variables, then redeploy.</p>", 503)
+            import base64, secrets as _s
+            given = ""
+            auth = request.headers.get("authorization", "")
+            if auth.lower().startswith("basic "):
+                try:
+                    given = base64.b64decode(auth[6:]).decode("utf-8", "ignore").split(":", 1)[-1]
+                except Exception:
+                    given = ""
+            if not _s.compare_digest(given.encode(), key.encode()):
+                return HTMLResponse("Sign in: any user name, password = the MITRA access key.", 401,
+                                    headers={"WWW-Authenticate": 'Basic realm="MITRA", charset="UTF-8"'})
+    return await call_next(request)
+
+
 @app.on_event("startup")
 def startup():
+    if _ready["done"]:
+        return
+    _ready["done"] = True
     db.init_db()
     access.init()
     sourcing.init()
@@ -44,6 +79,8 @@ def startup():
     whatsapp.init()
     copilot_api.init()
     db.execute("UPDATE source_searches SET status='error', error='Interrupted by restart' WHERE status='running'")
+    if db.HOSTED:
+        return  # serverless: no background threads (pollers / watchers / agent loop); buttons still work per request
     ranking.rank_waiting()
     zoho.start_poller()
     agent.start_loop()  # does nothing until the owner switches the agent ON

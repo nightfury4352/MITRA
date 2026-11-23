@@ -311,6 +311,22 @@ message; after that MITRA sends the approved follow-up template and continues wh
 **Costs:** Meta charges per message template / conversation (India "utility" rates are low; replies inside the 24-hour
 window are free). Each bot reply is one small AI call (shown as *WhatsApp chat (agent)* in Settings → AI usage).
 
+## 6e. Hosting on Vercel (demo)
+
+Vercel → Add New → Project → import this GitHub repo (Framework: FastAPI / Other; entry point `index.py`).
+Set the **Production Branch** (Settings → Git) to the branch you want live, and add an environment variable
+**`MITRA_ACCESS_KEY`** (any long password — type it yourself). Every page then asks for it (any user name).
+Without it the site shows "MITRA is not open yet".
+
+What is different on Vercel (it is a serverless platform):
+- The database is a fresh SQLite file in `/tmp` — it **resets** whenever Vercel starts a new instance, and two
+  instances don't share it. Settings, keys and imported candidates are not kept. Use it to demo, not to run hiring.
+- No background work: no Zoho 2-minute sync, no agent loop, no resume-inbox folder, no ranking queue on startup.
+  Buttons still work per request (a long AI ranking may be cut off by the function time limit).
+- The local LLM (Ollama on the laptop) is not reachable — use Claude in Settings → AI engine.
+- Zoho's redirect URL is `http://localhost:8001/zoho/callback`, so Zoho sign-in only works on the laptop.
+For real use, host it on an always-on machine with a disk (see `docs/MITRA-Data-Storage-and-Connections.docx`).
+
 ## 7. Important notes
 
 * The role switcher is for a single-user, local setup. It is **not a login**. Add SSO (for example Entra ID) before you put this on a network.
