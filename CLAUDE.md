@@ -1,4 +1,4 @@
-# MITRA (Mobily Infotech Recruitment AI) — project notes for Claude
+﻿# MITRA (Mobily Infotech Recruitment AI) — project notes for Claude
 
 Renamed from **TalentFlow** to **MITRA** on 2026-11-21 (code, docs, `mitra.db`, `%LOCALAPPDATA%\MITRA\venv`,
 `Start MITRA.bat`, flow header `X-MITRA-Event`). `app/db.py` renames an old `talentflow.db` to `mitra.db` on startup.
@@ -61,8 +61,8 @@ RFA approvals → offer → onboarding).
   (entra_id, departments, approval_limit_lpa, can_see_ctc, extra/removed_permissions, backup_email, active), CSV/Excel
   access-sheet import (preview → apply, Settings → Users), `find_identity` (email + Entra ID, linked on first use),
   `dept_sql` scoping, `ctc_lpa`. `workflow.decide(..., approver=user)`: Finance within its limit makes an RFA final
-  (CEO level 'skipped'); `approval.requested` flow payload lists `approvers` (+ backups).
-- `app/copilot_api.py` — MITRA Copilot API `/api/copilot/v1`, 19 operations; `OPERATIONS` drives both
+  (CEO level 'skipped'); `approval.requested` flow payload lists `approvers` (+ backups), `chain` and `details` (`workflow.approval_packet()`: JRF data, or candidate + score + interviews + documents + terms; `packet_text()` for emails). Optional approver email `approval_email_notify` (default 0).
+- `app/copilot_api.py` — MITRA Copilot API `/api/copilot/v1`, 21 operations (incl. `list_pending_approvals` GET /approvals?scope=mine|all&type=, `get_approval` GET /approvals/{id}); `OPERATIONS` drives both
   `/openapi.json` (Swagger 2.0, copy in `docs/copilot-openapi.json`) and the portal page `/api-docs`
   (`templates/api_docs.html`). OFF by default (`copilot_api_enabled`), own key `copilot_api_key`, headers
   `X-MITRA-User` (+ `X-MITRA-User-Id`); every op checks `access.can()` + department/panel scope, CTC hidden without
@@ -83,6 +83,12 @@ RFA approvals → offer → onboarding).
   flows, all conditions, hosting options — as of 2026-11-22; update it when behaviour changes),
   `docs/MITRA-Guide-and-Status.docx` (plain-language Word guide + feature status table; regenerate with
   `node docs/source/build_guide.js <out.docx>` after `npm install docx@9.5.1`, and update its status rows when features change)
+
+## State as of 2026-11-23
+- Owner set the real approvers in `mitra.db` (replacing demo users 2-4): the company's HR head, Finance head and CEO
+  (names / work emails only in the DB, never in the repo — the repo is public). No Finance approval limit, so JRF and RFA
+  both run all three levels. Backup: `backups\2026-11-23-1313-before-approvers\`. Portal /approvals shows 'All pending — who needs
+  to approve'; /api-docs has an 'Approval chain' card.
 
 ## State as of 2026-11-22 (later)
 - Owner reset the portal for a fresh test: full backup in `backups\2026-11-22-before-reset\` (mitra.db + uploads),

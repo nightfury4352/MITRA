@@ -698,7 +698,11 @@ def approvals(request: Request):
                    link=wf.entity_link(a["entity_type"], a["entity_id"]))
               for a in db.query("SELECT * FROM approvals WHERE status IN ('approved','rejected') "
                                 "ORDER BY decided_at DESC LIMIT 30")]
-    return render(request, "approvals.html", mine=mine, recent=recent)
+    all_pending = [dict(a, title=wf.describe_entity(a["entity_type"], a["entity_id"]),
+                        link=wf.entity_link(a["entity_type"], a["entity_id"]),
+                        chain=wf.chain_view(a["entity_type"], a["entity_id"]), people=access.approvers(a["approver_role"]))
+                   for a in wf.pending_for_role("ADMIN")]
+    return render(request, "approvals.html", mine=mine, recent=recent, all_pending=all_pending)
 
 
 def _approval_details(a):
@@ -1036,7 +1040,8 @@ def api_docs(request: Request):
                   examples=examples, perms=access.PERMISSIONS, roles=access.ROLES, matrix=access.matrix(),
                   api_on=db.get_setting("copilot_api_enabled", "0") == "1",
                   approvals_on=db.get_setting("copilot_allow_approvals", "0") == "1",
-                  n_ops=len(copilot_api.OPERATIONS))
+                  n_ops=len(copilot_api.OPERATIONS),
+                  chain_people=[{"role": r, "people": access.approvers(r)} for r in wf.APPROVAL_CHAINS["rfa"]])
 
 
 # ---------------------------------------------------------------- users & access

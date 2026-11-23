@@ -36,7 +36,7 @@
   {% if base.startswith('http://') %}<div class="small" style="margin-top:8px;color:var(--bad,#b3261e)">Public base URL is still <code>{{ base }}</code>. Copilot Studio needs a public <b>https</b> address (the Cloudflare tunnel) — set it in Settings → Advanced.</div>{% endif %}
   <nav class="apid-toc" aria-label="Contents">
     <a href="#setup">Set up in Copilot Studio</a><a href="#auth">Headers &amp; identity</a><a href="#replies">Replies &amp; confirmation</a>
-    <a href="#access">Who can do what</a>{% for g in groups %}<a href="#g-{{ loop.index }}">{{ g }}</a>{% endfor %}<a href="#errors">Errors</a>
+    <a href="#access">Who can do what</a><a href="#approval-chain">Approval chain</a>{% for g in groups %}<a href="#g-{{ loop.index }}">{{ g }}</a>{% endfor %}<a href="#errors">Errors</a>
   </nav>
 </div>
 
@@ -96,6 +96,15 @@ Never invent candidates, scores or ids — get them from MITRA. If MITRA returns
   <div style="overflow-x:auto"><table><tr><th>Permission</th>{% for r in roles %}<th class="small">{{ ROLE_LABELS.get(r, r) }}</th>{% endfor %}</tr>
   {% for key, label, note, row in matrix %}<tr><td class="small"><b>{{ label }}</b><div class="muted"><code>{{ key }}</code>{% if note %} · {{ note }}{% endif %}</div></td>
     {% for r in roles %}<td style="text-align:center">{{ '✅' if row[r] else '–' }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+</div>
+
+<div class="card" id="approval-chain"><h2>Approval chain (JRF &amp; RFA)</h2>
+  <p class="small muted" style="margin-top:0">Both go through three levels, one at a time. The next level only sees it after the previous one approves; a rejection stops the chain. The approval carries its data: a JRF brings the role, headcount, experience, skills, MPP code, budget and justification; an RFA brings the candidate, AI score with strengths and gaps, every interview result, document status and the proposed terms.</p>
+  <table><tr><th>Level</th><th>Role</th><th>Who approves now</th></tr>
+  {% for lvl in chain_people %}<tr><td>{{ loop.index }} of {{ chain_people|length }}</td><td>{{ ROLE_LABELS.get(lvl.role, lvl.role) }}</td>
+    <td class="small">{% for p in lvl.people %}{{ p.name }} &lt;{{ p.email }}&gt;{% if p.approval_limit_lpa %} · limit {{ '%g'|format(p.approval_limit_lpa) }} LPA (RFA final within it){% endif %}{% if not loop.last %}<br>{% endif %}{% else %}<span style="color:var(--bad,#b3261e)">nobody yet — add one in Settings → Users &amp; access</span>{% endfor %}</td></tr>{% endfor %}
+  </table>
+  <p class="small" style="margin-bottom:0">Copilot flow: <code>list_pending_approvals</code> (“what's waiting for me?” — or <code>scope=all</code>: everything pending and with whom) → <code>get_approval</code> (the details) → <code>decide_approval</code> (preview → yes → done). Optional email notice to the approver: Settings → LinkedIn &amp; Microsoft → “Email approvers”.</p>
 </div>
 
 {% for g, ops in groups.items() %}

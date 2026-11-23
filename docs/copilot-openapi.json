@@ -1990,6 +1990,197 @@
         }
       }
     },
+    "/approvals": {
+      "get": {
+        "operationId": "list_pending_approvals",
+        "summary": "Pending approvals and who must approve",
+        "description": "Pending JRF / RFA / other approvals, oldest first, each with its level (e.g. 2 of 3), the role and the people it is waiting for (HR head → Finance head → CEO), and how long it has waited. scope=mine (default): only what the caller can decide now; scope=all: everything pending in the caller's departments. Needs 'approve' or 'see jobs and candidates' access.",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "type": "string",
+            "required": false,
+            "description": "mine (default) or all"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "type": "string",
+            "required": false,
+            "description": "Filter: jrf, rfa, job_post, candidate_hr, panel (comma-separated)"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approvals/{approval_id}": {
+      "get": {
+        "operationId": "get_approval",
+        "summary": "Open one approval with its details",
+        "description": "Everything needed to decide: for an RFA the candidate (contact, current role, experience), AI score with strengths and gaps, every interview result, document status, proposed terms (CTC only with 'see salary'); for a JRF the role, headcount, experience, skills, MPP code, budget and justification. Plus the whole chain: each level's role, the people holding it, status and who decided.",
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "type": "integer",
+            "required": true,
+            "description": "Approval id from list_pending_approvals"
+          },
+          {
+            "name": "X-MITRA-User",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "description": "Signed-in user's email. In Copilot Studio: System.User.Email (not AI-filled)."
+          },
+          {
+            "name": "X-MITRA-User-Id",
+            "in": "header",
+            "type": "string",
+            "required": false,
+            "description": "Signed-in user's Entra object ID. In Copilot Studio: System.User.Id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem: relay 'say' to the user",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "say": {
+                  "type": "string",
+                  "description": "Short answer to relay to the user"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "next_actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "needs_confirmation": {
+                  "type": "boolean"
+                },
+                "confirmation_token": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/approvals/{approval_id}/decision": {
       "post": {
         "operationId": "decide_approval",

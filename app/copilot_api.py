@@ -896,6 +896,122 @@ def update_stage(application_id: int, body: dict = Body(default={}), x_api_key: 
 
 
 # ================================================================ 17. approvals
+APPROVAL_TYPES = {"jrf": "jrf", "rfa": "rfa", "job_post": "job_post", "candidate_hr": "candidate_hr", "panel": "panel"}
+
+
+def _approval_item(p, u, with_details=False):
+    et, eid = p["entity_type"], p["entity_id"]
+    n = len(wf.APPROVAL_CHAINS[et])
+    people = [{"name": x["name"], "email": x["email"]} for x in wf._approvers(p["approver_role"])]
+    item = {"approval_id": p["id"], "type": et, "type_label": wf.APPROVAL_LABELS.get(et), "what": wf.describe_entity(et, eid),
+            "level": p["level"], "of": n, "waiting_for_role": wf.ROLE_LABELS.get(p["approver_role"], p["approver_role"]),
+            "waiting_for": people, "waiting_hours": _hours(p.get("pending_since") or p.get("created_at")),
+            "can_decide": access.can(u, "decide_approval") and u["role"] in (p["approver_role"], "ADMIN"),
+            "link": f"{db.get_setting('public_base_url')}{wf.entity_link(et, eid)}"}
+    if with_details:
+        item["chain"] = wf.chain_view(et, eid)
+        item["details"] = wf.approval_packet(et, eid, show_ctc=access.can(u, "see_ctc"))
+    return item
+
+
+def _approval_visible(u, p):
+    """Approvers see their own level; HR / Admin / people who can see the pipeline see everything in their departments."""
+    if u["role"] in (p["approver_role"], "ADMIN"):
+        return True
+    if not access.can(u, "view_pipeline"):
+        return False
+    et, eid = p["entity_type"], p["entity_id"]
+    if et == "jrf":
+        r = db.one("SELECT department FROM requisitions WHERE id=?", (eid,))
+    elif et == "job_post":
+        r = db.one("SELECT department FROM jobs WHERE id=?", (eid,))
+    else:
+        r = db.one("SELECT j.department FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.id=?", (eid,))
+    return access.dept_ok(u, r["department"] if r else None)
+
+
+@router.get("/approvals", operation_id="list_pending_approvals")
+def list_pending_approvals(scope: str = "mine", type: str = "", x_api_key: str = Header(None),
+                           x_mitra_user: str = Header(None), x_mitra_user_id: str = Header(None)):
+    u = _user(x_api_key, x_mitra_user, x_mitra_user_id)
+    if not (access.can(u, "decide_approval") or access.can(u, "view_pipeline")):
+        raise ApiError(403, "permission", "You don't have access to approvals. An admin can grant it in Settings → Users & access.")
+    scope = (scope or "mine").strip().lower()
+    types = [t.strip().lower() for t in (type or "").split(",") if t.strip()]
+    bad = [t for t in types if t not in APPROVAL_TYPES]
+    if bad:
+        raise ApiError(400, "type", f"Unknown approval type {', '.join(bad)}. Use jrf, rfa, job_post, candidate_hr or panel.")
+    rows = db.query("SELECT * FROM approvals WHERE status='pending' ORDER BY COALESCE(pending_since, created_at)")
+    rows = [p for p in rows if (not types or p["entity_type"] in types) and _approval_visible(u, p)]
+    items = [_approval_item(p, u) for p in rows]
+    if scope != "all":
+        items = [i for i in items if i["can_decide"]]
+    if not items:
+        say = ("Nothing is waiting for you right now. 🎉" if scope != "all"
+               else "There are no pending approvals" + (f" of type {', '.join(types)}" if types else "") + ".")
+        return _out(say, {"approvals": [], "count": 0},
+                    [_act("Show all pending approvals", "list_pending_approvals", scope="all")] if scope != "all" else [])
+    oldest = max(items, key=lambda i: i["waiting_hours"] or 0)
+    lines = [f"{i['what']} — {i['type_label']}, level {i['level']}/{i['of']}, waiting for {i['waiting_for_role']}"
+             + (f" ({', '.join(p['name'] for p in i['waiting_for'])})" if i["waiting_for"] else "")
+             for i in items[:5]]
+    say = (f"{len(items)} approval{'s' if len(items) > 1 else ''} "
+           + ("waiting for you" if scope != "all" else "pending") + ": " + "; ".join(lines)
+           + (f"; and {len(items) - 5} more" if len(items) > 5 else "") + "."
+           + (f" Oldest has waited {oldest['waiting_hours']:.0f} h." if oldest["waiting_hours"] else ""))
+    first = next((i for i in items if i["can_decide"]), items[0])
+    nxt = [_act(f"Open: {first['what']}", "get_approval", approval_id=first["approval_id"])]
+    if first["can_decide"]:
+        nxt.append(_act("Approve it", "decide_approval", approval_id=first["approval_id"], decision="approve"))
+    return _out(say, {"approvals": items[:20], "count": len(items)}, nxt)
+
+
+@router.get("/approvals/{approval_id}", operation_id="get_approval")
+def get_approval(approval_id: int, x_api_key: str = Header(None), x_mitra_user: str = Header(None),
+                 x_mitra_user_id: str = Header(None)):
+    u = _user(x_api_key, x_mitra_user, x_mitra_user_id)
+    p = db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))
+    if not p:
+        raise ApiError(404, "not_found", f"I can't find approval #{approval_id}. Ask me what's pending.")
+    if not _approval_visible(u, p):
+        raise ApiError(403, "scope", "That approval isn't in your area of access.")
+    item = _approval_item(p, u, with_details=True)
+    item["status"] = p["status"]
+    d = item["details"]
+    if d.get("kind") == "jrf":
+        gist = f"{d['headcount']} × {d['title']} in {d['location'] or '-'} ({d['experience']})" + \
+               (f", MPP {d['mpp_code']}" if d.get("mpp_code") else "")
+    elif d.get("candidate"):
+        rk = d["ranking"]
+        gist = f"{d['candidate']['name']} for {d['job']['title']}, score {rk['score'] if rk['score'] is not None else '-'}"
+        if rk["matched_skills"]:
+            gist += f" (strong in {', '.join(rk['matched_skills'][:3])})"
+        passed = [i for i in d["interviews"] if i["result"] == "passed"]
+        if passed:
+            gist += f"; passed {len(passed)} interview round{'s' if len(passed) > 1 else ''}"
+        if d.get("terms", {}).get("proposed_ctc"):
+            gist += f"; proposed {d['terms']['proposed_ctc']}"
+        if d.get("documents"):
+            gist += f"; documents {d['documents']['verified']}/{d['documents']['total']} verified"
+    else:
+        gist = item["what"]
+    done = [c for c in item["chain"] if c["status"] == "approved"]
+    trail = "; ".join(f"{c['role_label']} approved ({c['decided_by']})" for c in done)
+    if p["status"] == "pending":
+        say = (f"{gist}. {item['type_label']}, level {p['level']} of {item['of']} — waiting for {item['waiting_for_role']}"
+               + (f" ({', '.join(x['name'] for x in item['waiting_for'])})" if item["waiting_for"] else "")
+               + (f", {item['waiting_hours']:.0f} h so far" if item["waiting_hours"] else "") + "."
+               + (f" Already: {trail}." if trail else ""))
+    else:
+        say = f"{gist}. This level is {p['status']}." + (f" {trail}." if trail else "")
+    nxt = []
+    if p["status"] == "pending" and item["can_decide"]:
+        nxt = [_act("Approve", "decide_approval", approval_id=approval_id, decision="approve"),
+               _act("Reject", "decide_approval", approval_id=approval_id, decision="reject")]
+    nxt.append(_act("What else is pending?", "list_pending_approvals"))
+    return _out(say, item, nxt)
+
+
 @router.post("/approvals/{approval_id}/decision", operation_id="decide_approval")
 def decide_approval(approval_id: int, body: dict = Body(default={}), x_api_key: str = Header(None),
                     x_mitra_user: str = Header(None), x_mitra_user_id: str = Header(None)):
@@ -918,7 +1034,9 @@ def decide_approval(approval_id: int, body: dict = Body(default={}), x_api_key: 
         return _out(f"{what} — {wf.APPROVAL_LABELS.get(ap['entity_type'])}, level {ap['level']} of {len(chain)}, "
                     f"waiting {_hours(ap.get('pending_since') or ap.get('created_at')) or 0:.0f} h. If you approve, {after}.",
                     {"approval_id": approval_id, "what": what, "level": ap["level"], "of": len(chain),
-                     "link": f"{db.get_setting('public_base_url')}{wf.entity_link(ap['entity_type'], ap['entity_id'])}"},
+                     "link": f"{db.get_setting('public_base_url')}{wf.entity_link(ap['entity_type'], ap['entity_id'])}",
+                     "chain": wf.chain_view(ap["entity_type"], ap["entity_id"]),
+                     "details": wf.approval_packet(ap["entity_type"], ap["entity_id"], show_ctc=access.can(u, "see_ctc"))},
                     [_act("Approve", "decide_approval", approval_id=approval_id, decision="approve"),
                      _act("Reject", "decide_approval", approval_id=approval_id, decision="reject")])
     if db.get_setting("copilot_allow_approvals", "0") != "1":
@@ -1069,6 +1187,28 @@ OPERATIONS = [
          body=_b(stage=("string", "shortlisted, on_hold, rejected or withdrawn", True), reason=("string", "Required to reject"),
                  confirmation_token=TOKEN),
          say="I'll move Rohan Reddy from Ranked to Rejected (reason: no Spring experience). No email goes to the candidate. Shall I go ahead?"),
+    dict(id="list_pending_approvals", group="Approvals", method="get", path="/approvals", perm=None, confirm=False,
+         summary="Pending approvals and who must approve",
+         desc="Pending JRF / RFA / other approvals, oldest first, each with its level (e.g. 2 of 3), the role and the people "
+              "it is waiting for (HR head → Finance head → CEO), and how long it has waited. scope=mine (default): only "
+              "what the caller can decide now; scope=all: everything pending in the caller's departments. "
+              "Needs 'approve' or 'see jobs and candidates' access.",
+         ask="What approvals are waiting for me? / Which RFAs are pending and with whom?",
+         params=[_p("scope", "query", "string", False, "mine (default) or all"),
+                 _p("type", "query", "string", False, "Filter: jrf, rfa, job_post, candidate_hr, panel (comma-separated)")],
+         body=None,
+         say="2 approvals waiting for you: Anjali Qureshi for Java Backend Developer — RFA (offer approval), level 2/3, "
+             "waiting for Finance (Finance head); JRF #4: Data Engineer — JRF approval, level 2/3, waiting for Finance."),
+    dict(id="get_approval", group="Approvals", method="get", path="/approvals/{approval_id}", perm=None, confirm=False,
+         summary="Open one approval with its details",
+         desc="Everything needed to decide: for an RFA the candidate (contact, current role, experience), AI score with "
+              "strengths and gaps, every interview result, document status, proposed terms (CTC only with 'see salary'); "
+              "for a JRF the role, headcount, experience, skills, MPP code, budget and justification. Plus the whole chain: "
+              "each level's role, the people holding it, status and who decided.",
+         ask="Show me the Anjali RFA.", params=[_p("approval_id", "path", "integer", True, "Approval id from list_pending_approvals")],
+         body=None,
+         say="Anjali Qureshi for Java Backend Developer, score 91 (strong in Java 17, Spring Boot, Kafka); passed 3 interview "
+             "rounds; proposed 24 LPA; documents 5/5 verified. RFA, level 2 of 3 — waiting for Finance. Already: HR approved."),
     dict(id="decide_approval", group="Approvals", method="post", path="/approvals/{approval_id}/decision", perm="decide_approval",
          confirm=True, summary="Explain or decide an approval",
          desc="No decision: explains it (level, waiting time, what happens next). approve/reject: preview → confirm. Only the "

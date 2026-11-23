@@ -245,6 +245,8 @@ DEFAULT_SETTINGS = {
     "copilot_api_enabled": "0",
     "copilot_api_key": "",
     "copilot_allow_approvals": "0",
+    # email the people holding the pending approval level, with the candidate / JRF details — OFF by default
+    "approval_email_notify": "0",
     "inbox_enabled": "0",
     "inbox_folder": "",
     "inbox_interval_seconds": "60",

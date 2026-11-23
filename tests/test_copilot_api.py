@@ -233,7 +233,7 @@ with c:
     # ------------------------------------------------ OpenAPI + docs page
     spec = c.get(B + "/openapi.json").json()
     ops = [op["operationId"] for p in spec["paths"].values() for op in p.values()]
-    assert spec["swagger"] == "2.0" and len(ops) == 19 and len(set(ops)) == 19, ops
+    assert spec["swagger"] == "2.0" and len(ops) == 21 and len(set(ops)) == 21, ops
     assert all(any(p["name"] == "X-MITRA-User-Id" for p in op["parameters"]) for pth in spec["paths"].values() for op in pth.values())
     d = c.get("/api-docs"); assert d.status_code == 200
     for needle in ("MITRA API for Copilot Studio", "reach_out_top", "System.User.Email", "Who can do what", "Invoke-RestMethod"):

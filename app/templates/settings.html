@@ -166,6 +166,7 @@
     {{ sel('copilot_api_enabled', 'Copilot API', [('0','OFF'),('1','ON')]) }}
     {{ field('copilot_api_key', 'API key (X-API-Key)', placeholder='Any long random text', help='Use the same value in Copilot Studio. Change it if it ever leaks.') }}
     {{ sel('copilot_allow_approvals', 'Allow approving / rejecting from chat', [('0','No — chat can only explain approvals'),('1','Yes — with a confirmation step, by the approver role only')]) }}
+    {{ sel('approval_email_notify', 'Email approvers when an approval reaches them', [('0','OFF — Teams flow / Approvals page only'),('1','ON — email with the candidate / JRF details (HR → Finance → CEO, one level at a time)')]) }}
     <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
   </form>
   {% endif %}

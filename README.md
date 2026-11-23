@@ -1,4 +1,4 @@
-# MITRA (Mobily Infotech Recruitment AI) — AI resume ranking + TA workflow for Zoho Recruit
+﻿# MITRA (Mobily Infotech Recruitment AI) — AI resume ranking + TA workflow for Zoho Recruit
 
 *Formerly called TalentFlow (renamed on 21 Nov 2026).*
 
@@ -135,7 +135,7 @@ Use an *AI Builder / Copilot "extract information"* step to pull out the notice 
 
 ### Flow D: approval notifications in Teams (optional)
 
-Trigger on `approval.requested` (data: `type_label`, `title`, `approver_role`, `link`), then post a Teams message or adaptive card to the right person or channel.
+Trigger on `approval.requested` (data: `type_label`, `title`, `level`/`of`, `approver_role`, `approvers` (+ backups), `chain`, `details` = the JRF or the candidate with score, interviews, documents and proposed terms, `details_text` = the same as plain text, `link`), then post a Teams message or adaptive card to the right person or channel.
 To approve from Teams, POST to `/api/approvals/{approval_id}/decide` with `{"decision":"approve","comments":"","by":"name"}`.
 
 ### Copilot Studio agent: chat with your pipeline
@@ -151,7 +151,7 @@ Add these endpoints as **REST API / custom connector tools** on a Copilot agent 
 
 The agent can then answer questions such as "Who are the top 5 for the Python role?" or "What's waiting for my approval?"
 
-**Recommended: the MITRA Copilot API** (`/api/copilot/v1`, 19 operations, OFF by default). The full reference with
+**Recommended: the MITRA Copilot API** (`/api/copilot/v1`, 21 operations, OFF by default; `list_pending_approvals` + `get_approval` show what is pending, who must approve and the candidate / JRF details). The full reference with
 setup steps, who-can-do-what, inputs, examples and errors is **inside the portal: sidebar → 🧩 API docs (Copilot)**
 (`/api-docs`). Short version: switch it on in Settings → LinkedIn & Microsoft → *Copilot Studio agent* with its own
 API key; in Copilot Studio add a **REST API** tool from `https://<your address>/api/copilot/v1/openapi.json` (copy:

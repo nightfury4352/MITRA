@@ -131,14 +131,144 @@ def _notify_pending(entity_type, entity_id):
     ap = db.one("SELECT * FROM approvals WHERE entity_type=? AND entity_id=? AND status='pending'",
                 (entity_type, entity_id))
     if ap:
+        # approvers are HR / Finance / CEO, who see CTC by default; the packet goes with the request
+        packet = approval_packet(entity_type, entity_id, show_ctc=True)
         flows.emit("approval.requested", {
             "approval_id": ap["id"], "type": entity_type, "type_label": APPROVAL_LABELS[entity_type],
-            "entity_id": entity_id, "level": ap["level"], "approver_role": ap["approver_role"],
+            "entity_id": entity_id, "level": ap["level"], "of": len(APPROVAL_CHAINS[entity_type]),
+            "approver_role": ap["approver_role"],
             "title": describe_entity(entity_type, entity_id),
             "link": f"{db.get_setting('public_base_url')}/approvals",
             # the people to notify in Teams (+ their backups), from Settings → Users & access
             "approvers": _approvers(ap["approver_role"]),
+            "chain": chain_view(entity_type, entity_id),
+            "details": packet, "details_text": packet_text(packet),
         })
+        _email_approvers(ap, packet)
+
+
+def chain_view(entity_type, entity_id):
+    """Every level with its status and the people who hold (or held) it — 'who needs to approve'."""
+    out = []
+    for r in chain(entity_type, entity_id):
+        people = _approvers(r["approver_role"])
+        out.append({"approval_id": r["id"], "level": r["level"], "role": r["approver_role"],
+                    "role_label": ROLE_LABELS.get(r["approver_role"], r["approver_role"]), "status": r["status"],
+                    "approvers": [{"name": p["name"], "email": p["email"]} for p in people],
+                    "decided_by": r.get("decided_by"), "decided_at": r.get("decided_at"), "comments": r.get("comments"),
+                    "pending_since": r.get("pending_since") if r["status"] == "pending" else None})
+    return out
+
+
+def approval_packet(entity_type, entity_id, show_ctc=True):
+    """The data an approver needs to decide: the JRF, or the candidate with score, interviews, documents and terms.
+    Used by the approval notice (flow payload / email), the Copilot API and the docs. CTC only when show_ctc."""
+    if entity_type == "jrf":
+        r = db.one("SELECT * FROM requisitions WHERE id=?", (entity_id,))
+        if not r:
+            return {}
+        p = {"kind": "jrf", "jrf_id": entity_id, "title": r["title"], "department": r["department"],
+             "headcount": r["headcount"], "location": r["location"], "role_type": r["role_type"],
+             "experience": db.exp_range(r["min_exp"], r["max_exp"]), "mpp_code": r.get("mpp_code"),
+             "must_have_skills": r["must_have_skills"], "nice_to_have_skills": r["nice_to_have_skills"],
+             "justification": r["justification"], "status": r["status"], "raised_at": r["created_at"]}
+        if show_ctc:
+            p["budget"] = " – ".join(x for x in (r["budget_min"], r["budget_max"]) if x) or None
+        return p
+    if entity_type == "job_post":
+        j = db.one("SELECT id, title, department, linkedin_post_text FROM jobs WHERE id=?", (entity_id,))
+        return {"kind": "job_post", "job_id": entity_id, "title": j["title"], "department": j["department"],
+                "post_text": j["linkedin_post_text"]} if j else {}
+    a = db.one("""SELECT a.*, c.name, c.email, c.phone, c.current_title, c.current_company, c.location c_location,
+                         c.total_exp, j.title job_title, j.department FROM applications a
+                  JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id WHERE a.id=?""", (entity_id,))
+    if not a:
+        return {}
+    import json as _json
+    try:
+        res = _json.loads(a.get("ai_result_json") or "{}")
+    except Exception:
+        res = {}
+    p = {"kind": entity_type, "application_id": entity_id,
+         "candidate": {"name": a["name"], "email": a["email"], "phone": a["phone"], "current_title": a["current_title"],
+                       "current_company": a["current_company"], "location": a["c_location"], "total_exp": a["total_exp"],
+                       "notice_period_days": a.get("notice_period_days")},
+         "job": {"job_id": a["job_id"], "title": a["job_title"], "department": a["department"]},
+         "stage": STAGE_LABEL.get(a["stage"], a["stage"]),
+         "ranking": {"score": a["ai_score"], "recommendation": a["ai_recommendation"], "summary": a.get("ai_summary"),
+                     "matched_skills": (res.get("matched_skills") or [])[:6],
+                     "missing_skills": (res.get("missing_skills") or [])[:4]},
+         "interviews": [{"round": i["round"], "result": i["result"], "rating": i["rating"], "feedback": i["feedback"],
+                         "panel": i["panel_names"], "when": i["scheduled_at"]}
+                        for i in db.query("SELECT * FROM interviews WHERE application_id=? ORDER BY round", (entity_id,))]}
+    if entity_type == "rfa":
+        from . import documents
+        ds = documents.summary(entity_id)
+        p["documents"] = {"verified": ds["verified"], "total": ds["total"], "all_verified": ds["all_verified"],
+                          "missing": ds["missing"], "to_verify": ds["to_verify"]}
+        p["hr_discussion_notes"] = a.get("hr_discussion_notes")
+        rfa = db.one("SELECT * FROM rfas WHERE application_id=?", (entity_id,)) or {}
+        p["terms"] = {"designation": rfa.get("proposed_designation"), "joining_date": rfa.get("proposed_joining_date"),
+                      "justification": rfa.get("justification")}
+        if show_ctc:
+            p["terms"]["proposed_ctc"] = rfa.get("proposed_ctc")
+    if show_ctc:
+        p["ctc"] = {"current": a.get("current_ctc"), "expected": a.get("expected_ctc")}
+    return p
+
+
+def packet_text(packet):
+    """Plain-text version of approval_packet() for emails / Teams cards."""
+    if not packet:
+        return ""
+    if packet["kind"] == "jrf":
+        rows = [("Role", packet["title"]), ("Department", packet["department"]), ("Headcount", packet["headcount"]),
+                ("Location", packet["location"]), ("Experience", packet["experience"]), ("MPP code", packet.get("mpp_code")),
+                ("Must-have skills", packet["must_have_skills"]), ("Budget", packet.get("budget")),
+                ("Justification", packet["justification"])]
+    elif packet["kind"] == "job_post":
+        rows = [("Job", packet["title"]), ("Post", packet.get("post_text"))]
+    else:
+        c, rk = packet["candidate"], packet["ranking"]
+        rows = [("Candidate", c["name"]), ("Job", packet["job"]["title"]), ("Current", f"{c['current_title'] or ''} {('@ ' + c['current_company']) if c['current_company'] else ''}".strip()),
+                ("Experience", f"{c['total_exp']} yrs" if c["total_exp"] is not None else None),
+                ("AI score", f"{rk['score']} ({(rk['recommendation'] or '').replace('_', ' ')})" if rk["score"] is not None else None),
+                ("Strengths", ", ".join(rk["matched_skills"])), ("Gaps", ", ".join(rk["missing_skills"]))]
+        rows += [(f"Interview R{i['round']}", f"{i['result']}, {i['rating'] or '-'}/5 {i['feedback'] or ''}".strip())
+                 for i in packet["interviews"]]
+        if packet.get("terms"):
+            t = packet["terms"]
+            rows += [("Proposed CTC", t.get("proposed_ctc")), ("Designation", t.get("designation")),
+                     ("Joining", t.get("joining_date")),
+                     ("Documents", f"{packet['documents']['verified']}/{packet['documents']['total']} verified")]
+        if packet.get("ctc"):
+            rows.append(("Current / expected CTC", f"{packet['ctc']['current'] or '-'} / {packet['ctc']['expected'] or '-'}"))
+    return "\n".join(f"{k}: {v}" for k, v in rows if v not in (None, "", []))
+
+
+def _email_approvers(ap, packet):
+    """Optional email notice to the people holding the pending level (setting approval_email_notify, default OFF)."""
+    if db.get_setting("approval_email_notify", "0") != "1":
+        return
+    people = _approvers(ap["approver_role"])
+    to = [p["email"] for p in people if p.get("email")] + [p["backup_email"] for p in people if p.get("backup_email")]
+    if not to:
+        return
+    from . import mailer
+    n = len(APPROVAL_CHAINS[ap["entity_type"]])
+    title = describe_entity(ap["entity_type"], ap["entity_id"])
+    body = (f"Approval needed — {APPROVAL_LABELS[ap['entity_type']]}, level {ap['level']} of {n} "
+            f"({ROLE_LABELS.get(ap['approver_role'])}).\n\n{title}\n\n{packet_text(packet)}\n\n"
+            f"Approve or reject in MITRA: {db.get_setting('public_base_url')}/approvals "
+            f"(or ask the MITRA agent in Teams: \"what approvals are waiting for me?\").")
+    try:
+        status, err = mailer.send(None, ", ".join(dict.fromkeys(to)), f"[MITRA] Approval needed: {title}", body,
+                                  "smtp" if mailer.smtp_configured() else "manual")
+        if err:
+            raise RuntimeError(err)
+        db.log(ap["entity_type"], ap["entity_id"], "approval_email", f"Level {ap['level']} notice to {', '.join(to)}", "system")
+    except Exception as e:  # a failed notice must never block the approval chain
+        db.log(ap["entity_type"], ap["entity_id"], "approval_email_failed", str(e)[:300], "system")
 
 
 def _approvers(role):
