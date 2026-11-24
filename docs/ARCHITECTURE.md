@@ -231,8 +231,26 @@ The approval engine creates one row per level; only the lowest pending level can
   candidates, detail requests (max 2), slot offers for `interview_*` stages with nothing scheduled (max 3), document
   nudges in `hr_discussion` (max 3, spaced by the reminder hours). Booking uses `engage.schedule()` (interview row, stage,
   `.ics` email). Slots come from the Agent page (days, times, lead hours, length) and skip clashes with booked interviews.
-- **24-hour rule:** free-form only within 24 h of the last inbound message; otherwise the `followup` template.
+- **24-hour rule / message type** (`whatsapp_message_mode`, default `text`): *text* — every message, including the
+  opt-in, goes as plain text; Meta refuses it outside the 24 h window (131047 → stored `failed`, explained); the agent
+  retries a refused opt-in at most 3 times (`optin_attempts`, `optin_tried_at`). *template* — free-form only within
+  24 h of the last inbound message, otherwise the `followup` template; opt-in uses the `optin` template.
+- **Model:** the bot is pinned to Claude Haiku (`whatsapp_bot_model`, only `claude-haiku-5-5` / `claude-haiku-4-5`
+  accepted) via `ranking._call(model=...)`, whatever `claude_model` / `ranking_engine` say. HR's free-text
+  `whatsapp_bot_instructions` (max 2000 chars) are appended to both prompts *after* the fixed rules, which win.
+- **Open chat** (`whatsapp_open_chat`, OFF; needs the bot ON): a number with no consented chat → `_open_chat`. Resume
+  number match (last 10 digits, newest active application) → linked, consent + opted_in ("candidate wrote first"),
+  earlier unmatched messages moved, normal `bot_turn`. Otherwise `guest_turn`: guest prompt with open roles; name / email
+  / role saved in `wa_guests`; an email that matches an application is **never** linked automatically (HR confirms,
+  Agent page "needs a person"); at most `whatsapp_open_daily_limit` bot replies per number per day; STOP / START kept
+  in `wa_guests.opted_out`.
+- **Direct WhatsApp** (`whatsapp_auto_contact`, OFF): the agent step gives consent to every application in
+  `DIRECT_STAGES` (shortlisted onward) with a resume phone and no chat yet, one chat per number, skipping numbers that
+  said STOP, at most `whatsapp_auto_contact_per_run` per run; the opt-in follows in the same step. The candidate page's
+  "Send opt-in message" sets consent itself while the switch is ON.
 - **Safe mode:** a real provider is never called (`_post`/`_get` raise; messages are stored as *logged*).
+- **Tunnel guard** (`_via_tunnel` + `TUNNEL_OPEN_PATHS` in `main.py`): the laptop copy is reached by Meta through ngrok. Any request with forwarding headers (X-Forwarded-For, Forwarded, Cf-Connecting-Ip, ngrok-trace-id …) or from a non-local address may only reach `/webhooks/`, `/api/flows/`, `/api/copilot/`; every page answers 403.
+- **Check connection** (`check_connection` → `MetaCloudProvider.check`): GET `/{phone_number_id}?fields=…` — verifies ID and token without sending a message. Graph API default `v25.0` (an untouched `v21.0` is upgraded in `init`).
 
 ---
 
@@ -298,11 +316,16 @@ Ordered by severity. **Fix the first four before anyone except you uses the app 
 25. **Costs are estimates** at list prices (no discounts, taxes or currency conversion). The 47 rankings made before tracking existed are reconstructed estimates that **exclude thinking tokens**. The Anthropic Console is the source of truth.
 
 ### WhatsApp
-26. **The webhook needs MITRA on the internet** (Cloudflare tunnel) while MITRA has **no login**. Restrict the tunnel to `/webhooks/whatsapp` (Cloudflare Access) or anyone who finds the address can open every page.
+26. **The webhook needs MITRA on the internet** (ngrok tunnel) while MITRA has **no login**. The tunnel guard limits tunnel traffic to the webhooks and key-protected APIs; it relies on tunnels adding forwarding headers (ngrok and cloudflared do). Don't expose port 8001 any other way.
 27. **Laptop off = no replies.** Meta retries for a while, then drops the message; the bot answers late or never.
 28. **The model can still misread a reply** (e.g. a CTC typo, a vague "next week"). Details are written to the application as stated; check them before requesting HR approval. A slot is only ever booked from the list the bot offered.
 29. **Files sent on WhatsApp** are stored unencrypted next to the database and must be filed and verified by HR.
 30. **Phone matching** is by number only: one number on two active applications goes to the most recently messaged one.
+31. **Open chat answers strangers with Claude Haiku** — every message from an unknown number costs one small call (capped
+    per number per day, not overall). Anyone who knows a candidate's phone number could pose as them; a matching
+    email alone is never trusted.
+32. **Direct WhatsApp skips the recruiter's consent tick:** use it only when candidates agreed to WhatsApp contact
+    when applying. In plain-text mode Meta refuses first messages to people who haven't written in 24 h.
 
 ---
 

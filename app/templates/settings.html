@@ -179,25 +179,29 @@
     <p class="small muted" style="margin-top:0">Lets the MITRA Agent chat with candidates who agreed to WhatsApp. The bot itself is switched on separately on the <a href="/agent#whatsapp">Agent page</a> (OFF by default).</p>
     {% if conn.whatsapp %}<div class="flash ok small">✅ Credentials saved.</div>{% endif %}
     <ol class="howto small">
-      <li>In <a href="https://business.facebook.com" target="_blank">Meta Business Manager ↗</a> verify the business; in <a href="https://developers.facebook.com/apps" target="_blank">developers.facebook.com ↗</a> create an app (type <b>Business</b>) and add <b>WhatsApp</b>.</li>
-      <li>Add your dedicated phone number under <b>WhatsApp → API Setup</b> and copy its <b>Phone number ID</b>.</li>
-      <li>Create a <b>System user</b> (Business settings → Users) with a permanent token that has <code>whatsapp_business_messaging</code>; paste it as the access token.</li>
+      <li>In <a href="https://developers.facebook.com/apps" target="_blank">developers.facebook.com ↗</a> create an app with the <b>Connect on WhatsApp</b> use case. Business verification can come later (unverified: about 250 new people a day).</li>
+      <li>From <b>Use cases → Customize → Step 1. Try it out</b> (test number) or <b>Step 2. Production setup</b> (your own number) copy the <b>Phone number ID</b> and <b>Generate token</b>. A token from that page lasts 24 hours — fine for testing; for daily use create a <b>System user</b> token (Business settings → Users) with <code>whatsapp_business_messaging</code>. Then click <b>Check connection</b>.</li>
       <li>Copy the <b>App secret</b> (App settings → Basic). MITRA uses it to check that every incoming message really comes from Meta.</li>
-      <li>Webhook (WhatsApp → Configuration): Callback URL <code>{{ hook }}</code>, Verify token = the value below, then subscribe to <b>messages</b>.</li>
+      <li>Start the <b>ngrok</b> tunnel and put its address below. Through the tunnel only the webhooks are reachable — every MITRA page stays on this laptop.</li>
+      <li>Webhook (Use cases → Customize → Configuration): Callback URL <code>{{ hook }}</code>, Verify token = the value below, then subscribe to <b>messages</b>.</li>
       <li>Create and get approved the two templates named below (Category: <b>Utility</b>). Full checklist: README §6d and the Configuration Guide (section 15).</li>
     </ol>
     <div class="row"><div>{{ field('whatsapp_phone_number_id', 'Phone number ID') }}</div><div>{{ field('whatsapp_waba_id', 'WhatsApp Business Account ID (optional)') }}</div></div>
-    {{ field('whatsapp_access_token', 'Permanent access token (System user)') }}
+    {{ field('whatsapp_access_token', 'Access token (24-hour test token, or permanent System-user token)') }}
     <div class="row"><div>{{ field('whatsapp_app_secret', 'App secret') }}</div><div>{{ field('whatsapp_verify_token', 'Webhook verify token', help='Any long random text; type the same in Meta.') }}</div></div>
-    {{ field('public_base_url', 'Public address of MITRA (your Cloudflare tunnel)', placeholder='https://mitra.yourdomain.com', help='Meta sends replies to this address + <code>/webhooks/whatsapp</code>.') }}
+    {{ field('public_base_url', 'Public address of MITRA (your ngrok address)', placeholder='https://your-name.ngrok-free.app', help='Meta sends replies to this address + <code>/webhooks/whatsapp</code>.') }}
+    {{ sel('whatsapp_message_mode', 'Message type', [('text', 'Plain text messages only — no templates'), ('template', 'Approved templates for first messages')]) }}
+    <div class="small muted">{% if s.get('whatsapp_message_mode', 'text') != 'template' %}⚠ Plain text: Meta only delivers it to someone who messaged your WhatsApp number in the last 24 hours. Messages to anyone else are refused by Meta and shown as <b>failed</b> in the chat (an opt-in is retried at most 3 times).{% else %}Templates: first messages and messages after 24 hours use the two approved templates below.{% endif %}</div>
     <div class="row3">
       <div>{{ field('whatsapp_template_optin', 'Opt-in template name') }}</div>
       <div>{{ field('whatsapp_template_followup', 'Follow-up template name') }}</div>
       <div>{{ field('whatsapp_template_lang', 'Template language code') }}</div></div>
     <div class="row"><div>{{ field('whatsapp_default_country', 'Default country code', help='Added to 10-digit numbers (91 = India).') }}</div><div>{{ field('whatsapp_api_version', 'Graph API version') }}</div></div>
-    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button>
+      <button class="btn" formaction="/settings/test/whatsapp_check">Save & check connection</button>
+      <span class="small muted">Asks Meta about your number with this ID and token — sends no message.</span></div>
     <h3 style="margin-top:18px">Send a test message</h3>
-    <div class="small muted">Sends Meta's sample <code>hello_world</code> template to <b>your own</b> phone. No candidate data is used.</div>
+    <div class="small muted">Sends Meta's sample <code>hello_world</code> template to <b>your own</b> phone. No candidate data is used. With Meta's test number, your phone must be on the app's recipient list (Step 1. Try it out → To).</div>
     <div class="btns" style="margin-top:6px"><input type="text" name="test_number" placeholder="+91 98xxxxxxxx (your phone)" style="width:240px">
       <button class="btn" formaction="/settings/test/whatsapp">Save & send test</button></div>
   </form>

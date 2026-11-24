@@ -108,6 +108,8 @@ with TestClient(app) as c:
 
     db.set_setting("anthropic_api_key", "sk-ant-test-WA00")
     db.set_setting("company_name", "Example Co")
+    assert db.get_setting("whatsapp_message_mode") == "text", "owner's default: plain text"
+    db.set_setting("whatsapp_message_mode", "template")  # this file tests the template mode (text mode: test_whatsapp_textmode.py)
     for k, v in {"whatsapp_phone_number_id": "PNID1", "whatsapp_access_token": "TEST-TOKEN-NOT-REAL",
                  "whatsapp_app_secret": SECRET, "whatsapp_verify_token": "verify-me"}.items():
         db.set_setting(k, v)

@@ -60,7 +60,27 @@ async def hosted_guard(request: Request, call_next):
             if not _s.compare_digest(given.encode(), key.encode()):
                 return HTMLResponse("Sign in: any user name, password = the MITRA access key.", 401,
                                     headers={"WWW-Authenticate": 'Basic realm="MITRA", charset="UTF-8"'})
+    elif _via_tunnel(request) and not request.url.path.startswith(TUNNEL_OPEN_PATHS):
+        # On the laptop: a request that came through a tunnel (ngrok / cloudflared) may only reach the webhooks and
+        # the key-protected APIs. Every page stays laptop-only, because MITRA has no login yet.
+        return HTMLResponse("<h1>Not available</h1><p>MITRA can only be opened on its own laptop.</p>", 403)
     return await call_next(request)
+
+
+# Paths a tunnel may reach: each checks its own secret (Meta signature, Zoho token, X-API-Key / Copilot key).
+TUNNEL_OPEN_PATHS = ("/webhooks/", "/api/flows/", "/api/copilot/")
+_TUNNEL_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "cf-connecting-ip",
+                   "ngrok-trace-id", "x-original-host")
+
+
+def _via_tunnel(request):
+    """The server only listens on 127.0.0.1, so a request is either from this laptop's browser or forwarded by a
+    tunnel — and tunnels (ngrok, cloudflared) always add forwarding headers. A request from a non-local address is
+    treated as remote too."""
+    if any(h in request.headers for h in _TUNNEL_HEADERS):
+        return True
+    host = request.client.host if request.client else ""
+    return bool(host) and host not in ("127.0.0.1", "::1", "localhost", "testclient")
 
 
 @app.on_event("startup")
@@ -836,7 +856,8 @@ def offers(request: Request):
 # ---------------------------------------------------------------- MITRA Agent
 def _agent_page(request, preview=None):
     s = {r["key"]: r["value"] for r in db.query("SELECT * FROM settings")}
-    return render(request, "agent.html", s=s, steps=agent.STEPS, wa_steps=whatsapp.STEPS, wa_ready=whatsapp.configured(),
+    return render(request, "agent.html", s=s, steps=agent.STEPS, wa_steps=whatsapp.STEPS, wa_models=whatsapp.BOT_MODELS,
+                  wa_ready=whatsapp.configured(),
                   actions=agent.recent(), inbox=inbox.status(),
                   last_run=db.get_setting("agent_last_run"), preview=preview)
 
@@ -970,7 +991,8 @@ async def whatsapp_webhook(request: Request):
         payload = json.loads(raw or b"{}")
     except Exception:
         raise HTTPException(400, "Body is not JSON")
-    n = whatsapp.handle_webhook(payload)
+    from starlette.concurrency import run_in_threadpool
+    n = await run_in_threadpool(whatsapp.handle_webhook, payload)  # on Vercel the bot replies inside this request
     return {"status": "ok", "messages": n}
 
 
@@ -1046,7 +1068,8 @@ def wa_inbox(request: Request, q: str = ""):
         data["conversations"] = [cv for cv in data["conversations"]
                                  if k in (cv["name"] or "").lower() or k in (cv["job_title"] or "").lower()
                                  or k.replace(" ", "").lstrip("+") in (cv["phone"] or "")]
-    return render(request, "whatsapp_inbox.html", q=q, wa=data, wa_ready=whatsapp.configured(), bot=whatsapp.bot_on())
+    return render(request, "whatsapp_inbox.html", q=q, wa=data, wa_ready=whatsapp.configured(), bot=whatsapp.bot_on(),
+                  s_open=whatsapp.open_chat_on())
 
 
 @app.get("/applications/{aid}/whatsapp/export.txt")
@@ -1112,6 +1135,16 @@ async def agent_whatsapp_settings(request: Request):
         return back("/agent#whatsapp", "WhatsApp bot is ON." if form.get("switch") == "1" else "WhatsApp bot is OFF.")
     for key, _ in whatsapp.STEPS:
         db.set_setting(key, "1" if form.get(key) == "1" else "0")
+    for key in ("whatsapp_auto_contact", "whatsapp_open_chat"):
+        db.set_setting(key, "1" if form.get(key) == "1" else "0")
+    for key in ("whatsapp_auto_contact_per_run", "whatsapp_open_daily_limit"):
+        v = (form.get(key) or "").strip()
+        if v.isdigit() and int(v) > 0:
+            db.set_setting(key, v)
+    if form.get("whatsapp_bot_model") in dict(whatsapp.BOT_MODELS):
+        db.set_setting("whatsapp_bot_model", form.get("whatsapp_bot_model"))
+    if form.get("whatsapp_bot_instructions") is not None:
+        db.set_setting("whatsapp_bot_instructions", form.get("whatsapp_bot_instructions").strip()[:2000])
     for key in ("wa_slot_weekdays", "wa_slot_times", "wa_meeting_link"):
         if form.get(key) is not None:
             db.set_setting(key, form.get(key).strip())
@@ -1390,6 +1423,9 @@ async def settings_test(request: Request, what: str):
             return back("/jobs", f"Imported {zoho.import_job_openings(actor(current_user(request)))} job opening(s) from Zoho.")
         if what == "zoho_sync":
             return back("/jobs", f"Pulled {zoho.sync_all(actor(current_user(request)))} new candidate(s) from Zoho.")
+        if what == "whatsapp_check":
+            ok, info = whatsapp.check_connection()
+            return back("/settings?tab=whatsapp", info if ok else None, None if ok else f"WhatsApp check: {info}")
         if what == "whatsapp":
             ok, info = whatsapp.test_message(form.get("test_number", "") if form else "")
             return back("/settings?tab=whatsapp", info if ok else None, None if ok else f"WhatsApp test: {info}")
@@ -1398,7 +1434,7 @@ async def settings_test(request: Request, what: str):
             return back("/settings?tab=linkedin", "Test event delivered." if ok else None,
                         None if ok else "Not delivered — check the URL and the log below.")
     except Exception as e:
-        return back("/settings?tab=" + ("ai" if what in ("claude", "local", "ollama_search") else "whatsapp" if what == "whatsapp" else "linkedin" if "." in what else "zoho"),
+        return back("/settings?tab=" + ("ai" if what in ("claude", "local", "ollama_search") else "whatsapp" if what.startswith("whatsapp") else "linkedin" if "." in what else "zoho"),
                     err=f"{what} test failed: {e}")
     raise HTTPException(404, "Unknown test")
 

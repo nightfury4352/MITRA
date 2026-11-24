@@ -168,7 +168,8 @@ class _Run:
 
 def _link(entity_type, entity_id):
     return {"jrf": f"/requisitions/{entity_id}", "job": f"/jobs/{entity_id}",
-            "application": f"/applications/{entity_id}", "approval": "/approvals"}.get(entity_type, "/agent")
+            "application": f"/applications/{entity_id}", "approval": "/approvals",
+            "whatsapp": "/whatsapp#unknown"}.get(entity_type, "/agent")
 
 
 def run_once(dry_run=False):

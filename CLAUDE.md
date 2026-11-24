@@ -49,7 +49,11 @@ RFA approvals → offer → onboarding).
   `ranking._call(purpose="whatsapp_chat")`; Python decides handovers (salary, complaint, offer, reschedule, unanswerable,
   2× unclear, asks for a person). Books interviews from offered slots with `engage.schedule()`; chases documents.
   Replies only when `agent_enabled` AND `agent_whatsapp` are 1 (**both default 0**); steps `agent_wa_*` on `/agent`.
-  24-hour rule: free-form only within 24 h of the last inbound message, else the `followup` template.
+  Message type `whatsapp_message_mode` = `text` (owner's choice 24 Nov 2026, default: never a template; Meta refuses
+  text outside 24 h → stored failed; opt-in retried max 3×) or `template` (free-form only within 24 h, else the
+  `followup` template). Tests: test_whatsapp.py runs in template mode, test_whatsapp_textmode.py in text mode.
+  Tunnel guard in `main.py` (`_via_tunnel`): requests with forwarding headers reach only `/webhooks/`, `/api/flows/`,
+  `/api/copilot/`. Settings → WhatsApp → *Check connection* (read-only Graph call). Graph API default `v25.0`.
 - Safe mode: `MITRA_SAFE_MODE=1` (set by `tests\run_tests.ps1`) makes `mailer` log-only, `flows.emit` a no-op and
   blocks real WhatsApp providers (messages stored as "logged");
   with `MITRA_DB` set, `db.UPLOAD_DIR` is next to that DB, never the real `uploads\`.
@@ -98,6 +102,23 @@ RFA approvals → offer → onboarding).
   60–90, 150+ and the gaps were filled so nobody is hidden).
 - Candidate page "📄 Resume" card shows the submitted document: `/resume/{cid}/view` (`app/resume_view.py`) — PDF /
   images / text inline, DOCX rendered to escaped HTML with python-docx under a no-script CSP; other types download only.
+
+## State as of 2026-11-24
+- WhatsApp own number +91 73566 85281 (Phone number ID 1434677823066662, WABA 1553290393305723). Templates
+  `mitra_optin` / `mitra_followup` (Utility, `en`) submitted, **In review**; their bodies end with "We will only use this
+  chat for messages about your job application." (Meta's length rule; `_template_params` matches). No Meta payment
+  method (owner's choice) → mode stays `text`; business-initiated messages only reach people who wrote in 24 h.
+- New bot options (all OFF by default, Agent page → WhatsApp): `whatsapp_auto_contact` (direct, no consent tick),
+  `whatsapp_open_chat` (reply to anyone: resume-number match → linked; else guest chat in `wa_guests`),
+  `whatsapp_bot_instructions`, `whatsapp_bot_model` (Haiku only, pinned via `ranking._call(model=)`).
+  Tests: test_whatsapp_open.py.
+- Vercel: on `db.HOSTED` env vars (KEY.upper()) win over the /tmp DB in `db.get_setting`; `whatsapp.INLINE` is True so
+  the bot replies inside the webhook request; bot errors are logged, webhook still 200. Tests: test_hosted_whatsapp.py.
+- Git: repo github.com/nightfury4352/MITRA. **Branch naming (owner): version-wise `vMAJOR.MINOR-short-topic`**, each new
+  push on a new higher version branch (first: `v1.1-whatsapp-bot-vercel`, from `mitra-three-level-approvals`).
+- WhatsApp: no company domain → **ngrok** free static domain instead of Cloudflare. Meta app "MITRA" created in
+  portfolio "John KH"; test number claimed (Step 1 done). Business not verified (not needed to start). Next: ngrok,
+  Settings → WhatsApp, webhook, templates, own number.
 
 ## State as of 2026-11-22 (later)
 - Owner reset the portal for a fresh test: full backup in `backups\2026-11-22-before-reset\` (mitra.db + uploads),

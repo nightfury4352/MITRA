@@ -26,12 +26,13 @@
 </div>
 
 <div class="card" id="unknown"><h2>Unmatched messages</h2>
-  <p class="small muted" style="margin-top:0">From numbers that don't belong to a candidate who agreed to WhatsApp (a new number, a typo in the resume, someone forwarding the chat…). Nobody replied to them. Pick the candidate: the messages move into that candidate's chat. Tick “link this number” so their next messages arrive there directly — the bot still only answers after consent + YES.</p>
+  <p class="small muted" style="margin-top:0">From numbers that don't belong to a candidate who agreed to WhatsApp (a new number, a typo in the resume, someone forwarding the chat…). {% if bot and s_open %}The bot answers them (open chat is ON); {% else %}Nobody replied to them. {% endif %}Pick the candidate: the messages move into that candidate's chat. Tick “link this number” so their next messages arrive there directly — the bot still only answers after consent + YES.</p>
   {% for g in wa.unknown %}
   <div class="card wa-unk" style="margin:10px 0 0">
     <div class="head" style="margin:0"><div><b>+{{ g.phone }}</b> <span class="small muted">· {{ g.messages|length }} message{{ 's' if g.messages|length != 1 }} · last {{ g.last_at[:16] }}</span></div>
       {% if g.suggest %}<span class="badge b-good">matches {{ g.suggest|length }} resume{{ 's' if g.suggest|length != 1 }}</span>{% endif %}</div>
-    {% for m in g.messages[-5:] %}<div class="bubble small"><span class="muted">{{ m.created_at[5:16] }}</span> {{ m.body or '' }}{% if m.media_path %} <a href="/whatsapp/messages/{{ m.id }}/file">📎 {{ m.media_name }}</a>{% endif %}</div>{% endfor %}
+    {% if g.guest and (g.guest.name or g.guest.email or g.guest.role) %}<div class="small" style="margin:4px 0">🤖 Told the bot: {% if g.guest.name %}<b>{{ g.guest.name }}</b>{% endif %}{% if g.guest.email %} · {{ g.guest.email }}{% endif %}{% if g.guest.role %} · role: {{ g.guest.role }}{% endif %}{% if g.guest.opted_out %} · <span class="badge b-bad">STOP</span>{% endif %}</div>{% endif %}
+    {% for m in g.messages[-5:] %}<div class="bubble small"><span class="muted">{{ m.created_at[5:16] }}</span> {% if m.direction == 'out' %}➡ {% endif %}{{ m.body or '' }}{% if m.media_path %} <a href="/whatsapp/messages/{{ m.id }}/file">📎 {{ m.media_name }}</a>{% endif %}</div>{% endfor %}
     {% if g.messages|length > 5 %}<div class="small muted">… and {{ g.messages|length - 5 }} earlier</div>{% endif %}
     <form method="post" action="/whatsapp/assign" class="wa-assign">
       <input type="hidden" name="phone" value="{{ g.phone }}">

@@ -90,13 +90,27 @@
     <button class="switch {{ 'on' if won }}" role="switch" aria-checked="{{ 'true' if won else 'false' }}" aria-label="WhatsApp bot" data-tip="Click to turn {{ 'off' if won else 'on' }}"><i></i></button></form></div>
   <form method="post" action="/agent/whatsapp">
   <div class="flash {{ 'ok' if won and on else 'err' }} small" style="margin:0 0 10px">
-    {% if won and on %}<b>ON</b> — the bot replies to candidates who opted in{% if not wa_ready %}, but WhatsApp isn't set up yet (<a href="/settings?tab=whatsapp">Settings → WhatsApp</a>), so messages are only logged{% endif %}.
+    {% if won and on %}<b>ON</b> — the bot replies to candidates who opted in{% if s.get('whatsapp_open_chat') == '1' %} and to anyone who messages your number{% endif %}{% if not wa_ready %}, but WhatsApp isn't set up yet (<a href="/settings?tab=whatsapp">Settings → WhatsApp</a>), so messages are only logged{% endif %}.
     {% elif won %}Switched on, but the MITRA Agent itself is OFF, so the bot stays quiet.
     {% else %}<b>OFF</b> — incoming WhatsApp messages are stored on the candidate page for a recruiter; nothing is sent automatically.{% endif %}</div>
   <div class="small muted" style="margin-bottom:8px">It always hands the chat to a recruiter for salary / budget questions, complaints, offer questions, rescheduling, “not interested”, questions it can't answer from the JD, two unclear replies in a row, or when the candidate asks for a person. It never approves anything or verifies documents. STOP always ends WhatsApp for that candidate.</div>
   {% for key, label in wa_steps %}
   <label class="chk"><input type="checkbox" name="{{ key }}" value="1" {% if s.get(key, '1') == '1' %}checked{% endif %}> {{ label }}</label>
   {% endfor %}
+  <h3 style="margin-top:12px">Who the bot talks to</h3>
+  <label class="chk"><input type="checkbox" name="whatsapp_auto_contact" value="1" {% if s.get('whatsapp_auto_contact') == '1' %}checked{% endif %}>
+    <b>Message candidates directly</b> — no “Candidate agreed to WhatsApp” tick needed: every candidate from <i>Shortlisted</i> onwards with a phone number on the resume gets the opt-in message (one chat per number), and “Send opt-in message” works without the tick.</label>
+  <div class="row3" style="margin:0 0 6px 26px"><div><label class="f">At most per agent run</label><input type="number" min="1" name="whatsapp_auto_contact_per_run" value="{{ s.get('whatsapp_auto_contact_per_run', '20') }}"></div></div>
+  {% if s.get('whatsapp_message_mode', 'text') != 'template' %}<div class="small muted" style="margin:0 0 8px 26px">⚠ Message type is <b>plain text</b> (Settings → WhatsApp): Meta only delivers it to candidates who messaged your number in the last 24 hours. To reach others first you need approved templates + a payment method in Meta.</div>{% endif %}
+  <label class="chk"><input type="checkbox" name="whatsapp_open_chat" value="1" {% if s.get('whatsapp_open_chat') == '1' %}checked{% endif %}>
+    <b>Reply to anyone who messages your WhatsApp number</b> — a number that matches a candidate's resume is linked to that candidate (they wrote first, so it counts as agreeing) and gets the normal bot; any other number gets a short chat that asks whether they applied and for which role, and answers about open roles. An email matching an application is never linked automatically: it's shown on this page for a recruiter to confirm. STOP always works.</label>
+  <div class="row3" style="margin:0 0 6px 26px"><div><label class="f">Bot replies per unknown number per day</label><input type="number" min="1" name="whatsapp_open_daily_limit" value="{{ s.get('whatsapp_open_daily_limit', '30') }}"></div></div>
+  <h3 style="margin-top:12px">Instructions for the bot</h3>
+  <textarea name="whatsapp_bot_instructions" maxlength="2000" style="min-height:110px" aria-label="Instructions for the WhatsApp bot">{{ s.get('whatsapp_bot_instructions', '') }}</textarea>
+  <div class="small muted">Your own rules in plain words (tone, what to ask, what to say about the company). The fixed safety rules always win: no salary or offer talk, no invented facts, no ID / bank details, hand-over to a recruiter.</div>
+  <div class="row3" style="margin-top:8px"><div><label class="f">AI model for the bot</label><select name="whatsapp_bot_model">
+    {% for mid, label in wa_models %}<option value="{{ mid }}" {% if s.get('whatsapp_bot_model', 'claude-haiku-5-5') == mid %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div style="grid-column:span 2" class="small muted"><br>Always a Claude Haiku model (cheapest), whatever model or engine ranking uses. Each bot reply is one short call, listed under Settings → Claude AI as “WhatsApp chat”.</div></div>
   <h3 style="margin-top:12px">Interview slots the bot may offer</h3>
   <div class="row3">
     <div><label class="f">Days</label><input type="text" name="wa_slot_weekdays" value="{{ s.get('wa_slot_weekdays', '') }}"></div>

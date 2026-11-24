@@ -267,14 +267,24 @@ DEFAULT_SETTINGS = {
     "wa_slot_min_hours": "18",
     "wa_interview_minutes": "45",
     "wa_meeting_link": "",
+    # WhatsApp bot extras (owner, 24 Nov 2026) - both switches OFF by default
+    "whatsapp_auto_contact": "0",          # message candidates directly, no recruiter consent tick
+    "whatsapp_auto_contact_per_run": "20",
+    "whatsapp_open_chat": "0",             # reply to anyone who writes (numbers without a candidate chat)
+    "whatsapp_open_daily_limit": "30",     # bot replies per unknown number per day
+    "whatsapp_bot_model": "claude-haiku-5-5",  # the bot always uses Claude Haiku
+    "whatsapp_bot_instructions": ("Greet people by name when you know it. If the person is not a known applicant, ask "
+                                  "whether they have applied for a role with us and which one. If they haven't, tell "
+                                  "them about the open roles that fit and how to apply."),
     "whatsapp_provider": "meta",
     "whatsapp_phone_number_id": "",
     "whatsapp_waba_id": "",
     "whatsapp_access_token": "",
     "whatsapp_app_secret": "",
     "whatsapp_verify_token": "",
-    "whatsapp_api_version": "v21.0",
+    "whatsapp_api_version": "v25.0",
     "whatsapp_default_country": "91",
+    "whatsapp_message_mode": "text",   # owner's choice (24 Nov 2026): plain text only; "template" = approved templates
     "whatsapp_template_optin": "mitra_optin",
     "whatsapp_template_followup": "mitra_followup",
     "whatsapp_template_lang": "en",
@@ -419,6 +429,10 @@ def update(table, row_id, data: dict):
 
 def get_setting(key, default=""):
     env_val = os.environ.get(key.upper())
+    if HOSTED and env_val:
+        # Vercel: the /tmp database resets on every new instance, so the owner's environment variables (Vercel →
+        # Settings → Environment Variables, e.g. WHATSAPP_ACCESS_TOKEN, AGENT_ENABLED=1) always win there.
+        return env_val
     row = one("SELECT value FROM settings WHERE key = ?", (key,))
     val = row["value"] if row else None
     if val:

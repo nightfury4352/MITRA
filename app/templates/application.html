@@ -270,7 +270,7 @@
     {% if w and w.consent and not w.opted_out %}<div class="btns" style="margin-bottom:10px">
       {% if not w.opted_in %}<form method="post" action="/applications/{{ a.id }}/whatsapp/template"><input type="hidden" name="which" value="optin"><button class="btn sm primary">{{ 'Resend' if w.optin_sent_at else 'Send' }} opt-in message</button></form>
       {% else %}
-        {% if not wa.window %}<form method="post" action="/applications/{{ a.id }}/whatsapp/template"><input type="hidden" name="which" value="followup"><button class="btn sm">Send follow-up template</button></form>{% endif %}
+        {% if not wa.window and not wa.text_mode %}<form method="post" action="/applications/{{ a.id }}/whatsapp/template"><input type="hidden" name="which" value="followup"><button class="btn sm">Send follow-up template</button></form>{% endif %}
         <form method="post" action="/applications/{{ a.id }}/whatsapp/takeover"><input type="hidden" name="mode" value="{{ 'bot' if w.mode == 'human' else 'human' }}">
           <button class="btn sm {{ 'good' if w.mode == 'human' else 'bad' }}">{{ '🤖 Hand back to the bot' if w.mode == 'human' else '👤 Take over (pause the bot)' }}</button></form>
       {% endif %}</div>{% endif %}
@@ -290,8 +290,9 @@
     </div>
     {% if staff %}<div class="small" style="margin-top:6px">{% if wa_msgs %}<a href="/applications/{{ a.id }}/whatsapp/export.txt">⬇ Download the complete chat</a> · {% endif %}<a href="/whatsapp">WhatsApp inbox</a>{% if wa.unknown %} — <b>{{ wa.unknown }}</b> unmatched message{{ 's' if wa.unknown != 1 }}{% endif %}</div>{% endif %}
     {% if staff and w and w.opted_in and not w.opted_out %}
-      {% if wa.window %}<form method="post" action="/applications/{{ a.id }}/whatsapp/send" class="btns" style="margin-top:10px">
+      {% if wa.window or wa.text_mode %}<form method="post" action="/applications/{{ a.id }}/whatsapp/send" class="btns" style="margin-top:10px">
         <input type="text" name="text" placeholder="Write a WhatsApp reply…" style="flex:1" required><button class="btn primary">Send</button></form>
+        {% if not wa.window %}<div class="small muted">⚠ More than 24 h since the candidate's last message: Meta will probably refuse a plain text message until they write again.</div>{% endif %}
         {% if w.mode == 'bot' and wa.bot_on %}<div class="small muted">Tip: take over first so the bot doesn't reply at the same time.</div>{% endif %}
       {% else %}<div class="small muted" style="margin-top:8px">More than 24 h since the candidate's last message: only the approved follow-up template can be sent. When they reply, free-form messages open again.</div>{% endif %}
     {% endif %}

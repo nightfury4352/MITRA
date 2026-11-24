@@ -86,14 +86,15 @@ def auto_rank_on():
     return db.get_setting("auto_rank", "1") == "1"
 
 
-def _call(system, content, schema, max_tokens=16000, effort=None, purpose="other", **ref):
+def _call(system, content, schema, max_tokens=16000, effort=None, purpose="other", model=None, **ref):
     """One structured-output call on the selected engine. Claude: server-side refusal fallback, falls back to a
     plain call if the beta parameter isn't available; every request is logged by claude_usage. Local: Ollama,
-    logged in local_llm_calls."""
-    if engine() == "local":
+    logged in local_llm_calls. model: a fixed Claude model for this call (the WhatsApp bot is pinned to Haiku),
+    used whatever engine / model is selected for ranking."""
+    if engine() == "local" and not model:
         return local_llm.chat_json(system, content, schema, max_tokens=max_tokens, purpose=purpose, **ref)
     claude_usage.context.set(ref)  # always reset, so a worker thread never carries an old candidate's tag
-    model = db.get_setting("claude_model", models_catalog.DEFAULT_MODEL)
+    model = model or db.get_setting("claude_model", models_catalog.DEFAULT_MODEL)
     caps = models_catalog.info(model)
     output_config = {"format": {"type": "json_schema", "schema": schema}}
     if caps["effort"]:  # e.g. Claude Haiku 4.5 rejects the effort option

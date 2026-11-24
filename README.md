@@ -259,6 +259,16 @@ the timeline. Every AI reply goes through the AI engine switch (Claude via `clau
 **Two switches, both OFF by default:** the MITRA Agent itself and **Agent page → 💬 WhatsApp bot**. While either is
 OFF, incoming messages are only stored for a recruiter and nothing is sent automatically.
 
+**Extra options on the Agent page (both OFF by default):**
+* **Message candidates directly** — no consent tick: every candidate from *Shortlisted* onwards with a phone number on
+  the resume gets the opt-in message (one chat per number, max per run). Only reaches people who messaged you in the
+  last 24 h unless you use approved templates + a Meta payment method.
+* **Reply to anyone who messages your WhatsApp number** — a number that matches a resume is linked to that candidate
+  and gets the normal bot; anyone else is asked whether they applied and for which role (open roles are shared). An
+  email that matches an application is only flagged for a recruiter to confirm. Max replies per number per day.
+* **Instructions for the bot** — your own rules in plain words; the fixed safety rules always win.
+* The bot always uses **Claude Haiku** (Haiku 5.5 by default), whatever model ranking uses.
+
 **It hands the chat to a recruiter** (and stays quiet until someone clicks *Hand back to the bot*) for: salary / budget
 questions or negotiation, complaints, offer questions, rescheduling, "not interested", questions it can't answer from
 the JD, two unclear replies in a row, or when the candidate asks for a person. Handovers show as **needs a person** on
@@ -269,44 +279,59 @@ the Agent page and in red on the candidate page. A recruiter can also click **�
 ends WhatsApp for that candidate. Free-form messages are only possible within **24 hours** of the candidate's last
 message; after that MITRA sends the approved follow-up template and continues when they reply.
 
+**Message type (Settings → WhatsApp):** the owner chose **plain text only** (default since 24 Nov 2026). MITRA then
+never sends a template. Meta delivers plain text only to someone who messaged your WhatsApp number in the last 24
+hours; otherwise Meta refuses it (error 131047) and the chat shows it as **failed** with the reason. A refused opt-in
+is retried by the agent at most 3 times, spaced by the reminder hours. Switch to **Approved templates** to reach
+candidates who haven't written to you (then the two templates below are needed).
+
 ### Setup checklist (owner)
 
-1. **Business:** verify your business in Meta Business Manager (business.facebook.com → Settings → Security centre).
-   Needs company documents (GST / incorporation certificate) and a website or email domain that matches.
-2. **Phone number:** a number that is **not** registered on the WhatsApp app (or delete WhatsApp from it first) and
-   can receive an SMS or call for the code.
-3. **App:** developers.facebook.com → My apps → Create app → type **Business** → add the **WhatsApp** product, link it
-   to your business. Under **WhatsApp → API Setup** add your number and copy the **Phone number ID** (and WABA ID).
-4. **Permanent token:** Business settings → Users → **System users** → Add (Admin) → Assign the app and the WhatsApp
-   account → **Generate token** with `whatsapp_business_messaging` and `whatsapp_business_management`, no expiry.
+Business verification is **not needed to start**: an unverified business can message about 250 new people a day
+(replies are unlimited). Verify later (business.facebook.com → Settings → Security centre, once the app exists) to
+raise the limit.
+
+1. **App:** developers.facebook.com → My apps → Create app → use case **Connect on WhatsApp** → choose your business
+   portfolio. (Done on 23 Nov 2026: app "MITRA".)
+2. **Test number first:** Use cases → Customize → **Step 1. Try it out**: Meta's free test number, its **Phone number
+   ID**, **Generate token** (lasts 24 hours), and the **To** list (up to 5 phones you may message — add your own).
+3. **Own number later:** **Step 2. Production setup** → add a number that is **not** on the WhatsApp app and can get an
+   SMS or call; Meta approves the display name. Use its Phone number ID instead.
+4. **Permanent token (for daily use):** Business settings → Users → **System users** → Add (Admin) → assign the app and
+   the WhatsApp account → **Generate token** with `whatsapp_business_messaging` and `whatsapp_business_management`,
+   no expiry.
 5. **App secret:** App settings → Basic → App secret → Show. MITRA uses it to verify every incoming message
    (`X-Hub-Signature-256`); unsigned or wrongly signed requests are refused.
-6. **Public address (Cloudflare named tunnel):** add your domain to a free Cloudflare account, then in PowerShell:
+6. **MITRA Settings → 💬 WhatsApp:** paste the Phone number ID, the token and the app secret, and type a long random
+   **verify token**. Click **Save & check connection** — MITRA asks Meta about the number (sends no message).
+7. **Public address — ngrok** (free; no domain needed). Sign up at ngrok.com, copy your **authtoken** (Getting
+   Started → Your Authtoken) and claim your free **static domain** (Domains, e.g. `your-name.ngrok-free.app`). Then:
    ```powershell
-   winget install --id Cloudflare.cloudflared
-   cloudflared tunnel login
-   cloudflared tunnel create mitra
-   cloudflared tunnel route dns mitra mitra.yourdomain.com
-   cloudflared tunnel run --url http://localhost:8001 mitra
+   winget install ngrok.ngrok
+   ngrok config add-authtoken <your authtoken>
+   ngrok http 8001 --url=your-name.ngrok-free.app
    ```
-   (To start it with Windows: `cloudflared service install` after writing `%USERPROFILE%\.cloudflared\config.yml`
-   with `tunnel: mitra`, `credentials-file: …json`, and `ingress: - hostname: mitra.yourdomain.com service:
-   http://localhost:8001 - service: http_status:404`.) **Expose only `/webhooks/whatsapp`** if you can (Cloudflare
-   Zero Trust → Access → protect everything else): MITRA has no login yet.
-7. **MITRA Settings → 💬 WhatsApp:** paste Phone number ID, permanent token, app secret, a long random **verify
-   token**, and the public address (`https://mitra.yourdomain.com`). Save. *Save & send test* sends Meta's
-   `hello_world` template to **your own** phone.
-8. **Webhook:** in Meta → WhatsApp → Configuration → Callback URL `https://mitra.yourdomain.com/webhooks/whatsapp`,
-   Verify token = the same text → Verify and save → **Manage → subscribe to `messages`**.
+   (Older ngrok versions use `--domain=` instead of `--url=`.) Keep that window open while MITRA runs. Put
+   `https://your-name.ngrok-free.app` in Settings → WhatsApp → Public address.
+   **Through the tunnel only `/webhooks/…`, `/api/flows/…` and `/api/copilot/…` answer** (each checks its own secret);
+   every MITRA page returns 403 there and stays on this laptop (`_via_tunnel` in `app/main.py`).
+8. **Webhook:** Meta → Use cases → Customize → **Configuration** → Callback URL
+   `https://your-name.ngrok-free.app/webhooks/whatsapp`, Verify token = the same text → Verify and save → subscribe to
+   **messages**.
 9. **Templates** (WhatsApp Manager → Message templates → Create, category **Utility**, language English):
    * `mitra_optin`: *Hi {{1}}, this is {{2}} Talent Acquisition about your application for {{3}}. May we use WhatsApp
-     to share updates and schedule interviews? Reply YES to agree or STOP to opt out.*
+     to share updates and schedule interviews? Reply YES to agree or STOP to opt out. We will only use this chat for
+     messages about your job application.*
    * `mitra_followup`: *Hi {{1}}, {{2}} Talent Acquisition here with an update on your {{3}} application. Please reply
-     to this message to continue.*
+     to this message to continue. We will only use this chat for messages about your job application.*
+   (In the editor type only `{{` — it inserts the next variable number itself. Meta needs this length for 3 variables.)
    ({{1}} first name, {{2}} company, {{3}} job title.) Wait for **Approved**. Different names/language → change them
    in Settings → WhatsApp.
 10. **Agent page → 💬 WhatsApp bot:** choose the steps, the interview days / times, length and joining link, then
-    switch it ON (the MITRA Agent must be ON too). Try it first with a colleague's phone as a made-up candidate.
+    switch it ON (the MITRA Agent must be ON too). Try it first with a colleague's phone as a made-up candidate (with
+    the test number, that phone must be on the **To** list).
+
+MITRA uses Graph API **v25.0** (Settings → WhatsApp → Graph API version); an old `v21.0` setting is upgraded on start.
 
 **Costs:** Meta charges per message template / conversation (India "utility" rates are low; replies inside the 24-hour
 window are free). Each bot reply is one small AI call (shown as *WhatsApp chat (agent)* in Settings → AI usage).
@@ -326,6 +351,27 @@ What is different on Vercel (it is a serverless platform):
 - The local LLM (Ollama on the laptop) is not reachable — use Claude in Settings → AI engine.
 - Zoho's redirect URL is `http://localhost:8001/zoho/callback`, so Zoho sign-in only works on the laptop.
 For real use, host it on an always-on machine with a disk (see `docs/MITRA-Data-Storage-and-Connections.docx`).
+
+**WhatsApp bot on Vercel.** Because the database resets, the bot reads its keys and switches from Vercel's
+environment variables (on Vercel these always win over what the Settings / Agent pages saved). Add them in
+Vercel → Project → Settings → Environment Variables, then **Redeploy**:
+
+| Variable | Value |
+|---|---|
+| `WHATSAPP_PHONE_NUMBER_ID` | Phone number ID from Meta → WhatsApp → API Setup |
+| `WHATSAPP_ACCESS_TOKEN` | permanent (system user) access token |
+| `WHATSAPP_APP_SECRET` | Meta app → App settings → Basic → App secret |
+| `WHATSAPP_VERIFY_TOKEN` | any word you choose; type the same in Meta's webhook form |
+| `ANTHROPIC_API_KEY` | your Claude API key (the bot always uses Claude Haiku) |
+| `AGENT_ENABLED` and `AGENT_WHATSAPP` | `1` (bot ON) |
+| `WHATSAPP_OPEN_CHAT` | `1` to reply to anyone who writes (optional) |
+| `COMPANY_NAME` | your company name (optional) |
+
+Any other setting works the same way (its name in capitals, e.g. `WHATSAPP_BOT_INSTRUCTIONS`). Then in Meta →
+WhatsApp → Configuration set the webhook **Callback URL** to `https://<your-vercel-domain>/webhooks/whatsapp` with
+the same verify token, and subscribe to **messages**. Meta sends to one URL only — while it points to Vercel, the
+laptop copy gets no WhatsApp messages. On Vercel the bot replies inside the webhook request (no background thread),
+and it remembers a chat only while the same Vercel instance is warm; it doesn't see the laptop's candidates.
 
 ## 7. Important notes
 
