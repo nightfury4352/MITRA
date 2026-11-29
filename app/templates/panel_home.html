@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}My interviews{% endblock %}
+{% block content %}
+<style>
+  .iv-hero{padding:22px 26px;border-radius:18px;margin-bottom:16px;color:#fff;
+    background:radial-gradient(700px 260px at 90% -30%,rgba(22,193,232,.45),transparent 60%),linear-gradient(135deg,#0b1f45,#1a4a96)}
+  .iv-hero h1{margin:0;font-size:24px;color:#fff}.iv-hero .sub{color:#cfe0ff;margin-top:4px}
+  .iv{display:grid;grid-template-columns:120px 1fr auto;gap:14px;align-items:center;background:#fff;border:1px solid var(--line,#e3e9f2);border-radius:14px;padding:14px 18px;margin-bottom:10px}
+  .iv .when{text-align:center;border-right:1px solid var(--line,#e3e9f2);padding-right:12px}
+  .iv .when b{display:block;font-size:22px;color:#1f6fff}.iv .when span{font-size:12px;color:var(--muted,#5b6b82)}
+  .iv h3{margin:0;font-size:16px}.iv .meta{color:var(--muted,#5b6b82);font-size:13px;margin-top:3px}
+  .today{border-color:#1f6fff;box-shadow:0 0 0 3px rgba(31,111,255,.12)}
+  @media (max-width:700px){.iv{grid-template-columns:1fr}.iv .when{border:0;text-align:left}}
+</style>
+<div class="iv-hero"><h1>Hi {{ user.name.split(' ')[0] }} 👋</h1>
+  <div class="sub">Your interviews. Join with the Teams link at the time shown. Your feedback request comes by email after each interview.</div></div>
+
+<h2 style="font-size:18px">📅 Coming up</h2>
+{% for i in upcoming %}
+<div class="iv {{ 'today' if i.is_today }}">
+  <div class="when"><b>{{ i.day }}</b><span>{{ i.month }} · {{ i.time }}</span></div>
+  <div><h3>{{ i.name }} — {{ i.job_title }}</h3>
+    <div class="meta">Round {{ i.round }} · {{ i.duration_min or 45 }} min · {{ (i.mode or 'online')|capitalize }}{% if i.is_today %} · <b style="color:#1f6fff">today</b>{% endif %}</div></div>
+  <div>{% if i.meeting_link %}<a class="btn primary" href="{{ i.meeting_link }}" target="_blank" rel="noopener">Join Teams meeting</a>
+    {% else %}<span class="small muted">Link comes in your calendar invite</span>{% endif %}</div>
+</div>
+{% else %}<div class="card empty">No interviews scheduled for you right now.</div>{% endfor %}
+
+{% if past %}<h2 style="font-size:18px;margin-top:22px">🕘 Recent interviews</h2>
+<div class="card" style="padding:0"><table>
+  <tr><th>Candidate</th><th>Role</th><th>Round</th><th>When</th><th>Result</th></tr>
+  {% for i in past %}<tr><td>{{ i.name }}</td><td>{{ i.job_title }}</td><td>{{ i.round }}</td><td class="small">{{ (i.scheduled_at or '')[:16] }}</td>
+    <td class="small">{{ (i.result or '')|replace('_', ' ') }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}

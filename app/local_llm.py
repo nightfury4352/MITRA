@@ -1,8 +1,7 @@
 """Local LLM engine (Ollama) — an alternative to the Claude API for ranking and drafting.
 
 The model runs on this laptop, so resumes never leave it. Every call is logged in `local_llm_calls`
-(no cost — it runs on your own hardware). Online candidate search can use Ollama's web search API
-(sourcing.py, setting `search_engine`), which also logs here as model 'ollama-web-search'.
+(no cost — it runs on your own hardware).
 """
 import json
 import time

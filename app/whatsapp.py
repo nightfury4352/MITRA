@@ -90,7 +90,8 @@ CREATE INDEX IF NOT EXISTS ix_wa_msg_pid ON wa_messages(provider_msg_id);
 
 NEW_COLUMNS = {"applications": [("preferred_location", "TEXT"), ("availability", "TEXT")],
                # opt-in attempts that Meta refused (text mode, candidate hasn't written in 24 h): retried at most 3 times
-               "wa_conversations": [("optin_attempts", "INTEGER DEFAULT 0"), ("optin_tried_at", "TEXT")]}
+               "wa_conversations": [("optin_attempts", "INTEGER DEFAULT 0"), ("optin_tried_at", "TEXT"),
+                                    ("doc_expected", "INTEGER")]}   # the checklist document asked for last
 
 # Agent page switches (WhatsApp section). The master switch agent_whatsapp is OFF by default.
 STEPS = [
@@ -272,6 +273,18 @@ class MetaCloudProvider(Provider):
             raise RuntimeError(f"Meta error {err.get('code', r.status_code)}: {err.get('message') or r.text[:200]}{hint}")
         return data
 
+    def templates(self):
+        """The WhatsApp Business Account's message templates (read-only): [{name, status, language, components}]."""
+        waba = self._s("whatsapp_waba_id")
+        if not waba:
+            raise RuntimeError("WhatsApp Business Account ID is missing in Settings → WhatsApp")
+        r = self._get(f"{self._base()}/{waba}/message_templates?fields=name,status,language,components&limit=100")
+        data = r.json() if r.content else {}
+        if r.status_code >= 300 or "error" in data:
+            err = data.get("error") or {}
+            raise RuntimeError(f"Meta error {err.get('code', r.status_code)}: {err.get('message') or r.text[:200]}")
+        return data.get("data") or []
+
     def fetch_media(self, media_id):
         meta = self._get(f"{self._base()}/{media_id}").json()
         r = self._get(meta["url"])
@@ -434,6 +447,10 @@ def _log_out(aid, phone, kind, body, template, actor, pid="", status_="sent", er
 def _deliver(aid, phone, kind, body, actor, template=None, params=None):
     """Send through the provider (or only log in safe mode / when not set up). Returns (status, error)."""
     p = provider()
+    from . import demo
+    if demo.app(aid):   # demo candidate: stored in the chat, never sent (app/demo.py)
+        _log_out(aid, phone, kind, body, template, actor, status_="logged", error=demo.NOTE)
+        return "logged", None
     if (mailer.safe_mode() and not p.offline) or not p.configured():
         _log_out(aid, phone, kind, body, template, actor, status_="logged",
                  error="safe mode — not sent" if mailer.safe_mode() else "WhatsApp is not set up (Settings → WhatsApp)")
@@ -476,10 +493,61 @@ def send_text(aid, text, actor):
     return status_ != "failed", (err or status_)
 
 
+# The first WhatsApp message a candidate gets (owner, 28 Nov 2026: pick one in Settings → WhatsApp, or write your own).
+# Plain-text mode only — in template mode Meta sends its approved 'mitra_optin' text. Every message ends with the
+# YES / STOP question, because nothing else happens until the candidate agrees.
+FIRST_MESSAGES = {
+    "friendly": ("Warm welcome",
+                 "Hi {first_name} 👋 Thank you for applying for the {job_title} role at {company}! We've received your "
+                 "application and our team is already looking at it.\n\nCan we use WhatsApp to keep you posted and arrange "
+                 "your interview? Reply *YES* to continue, or *STOP* if you'd rather not."),
+    "details": ("Quick details first",
+                "Hi {first_name}, thanks for your interest in the {job_title} role at {company}! 🎉\n\nTo move quickly, "
+                "we'd like to ask you 3 short questions here: your notice period, current CTC and expected CTC.\n\n"
+                "Reply *YES* to start, or *STOP* to opt out."),
+    "formal": ("Formal",
+               "Dear {first_name},\n\nThank you for applying for the position of {job_title} at {company}. With your "
+               "permission, our Talent Acquisition team would like to use WhatsApp for updates on your application and "
+               "to schedule interviews.\n\nPlease reply YES to agree, or STOP to opt out."),
+    "short": ("Short and simple",
+              "Hi {first_name}! {company} here 👋 We got your application for {job_title}. Reply YES to get updates "
+              "on WhatsApp, or STOP to opt out."),
+    "standard": ("MITRA standard",
+                 "Hi {first_name}, this is {company} Talent Acquisition about your application for {job_title}. "
+                 "May we use WhatsApp to share updates and schedule interviews? Reply YES to agree or STOP to opt out. "
+                 "We will only use this chat for messages about your job application."),
+}
+
+
+def first_message_text(first, company, job_title, choice=None, custom=None):
+    """The chosen first message filled in, or None for 'auto' (Meta's approved text / the standard one)."""
+    choice = choice if choice is not None else db.get_setting("wa_first_message", "auto")
+    if choice == "custom":
+        text = (custom if custom is not None else db.get_setting("wa_first_message_custom")) or ""
+    elif choice in FIRST_MESSAGES:
+        text = FIRST_MESSAGES[choice][1]
+    else:
+        return None
+    if not text.strip():
+        return None
+    vals = {"first_name": first, "company": company, "job_title": job_title}
+    return re.sub(r"\{(first_name|company|job_title)\}", lambda m: vals[m.group(1)], text.strip())
+
+
 def _template_params(aid, which):
     a = _app(aid)
     first = (a["name"] or "").split(" ")[0] or "there"
     company = db.get_setting("company_name", "our company")
+    if which == "optin" and text_mode():
+        chosen = first_message_text(first, company, a["job_title"])
+        if chosen:
+            return [first, company, a["job_title"]], chosen
+    meta_body = db.get_setting(f"whatsapp_template_body_{which}") or ""
+    if meta_body:  # Meta's approved text (saved by Check connection), with the 3 variables filled in
+        params = [first, company, a["job_title"]]
+        text = re.sub(r"\{\{\s*(\d+)\s*\}\}",
+                      lambda m: params[int(m.group(1)) - 1] if 0 < int(m.group(1)) <= 3 else m.group(0), meta_body)
+        return params, text
     if which == "optin":
         return [first, company, a["job_title"]], (
             f"Hi {first}, this is {company} Talent Acquisition about your application for {a['job_title']}. "
@@ -518,6 +586,16 @@ def send_template(aid, which, actor):
             upd["optin_sent_at"] = db.now()
             db.log("application", aid, "whatsapp_optin_sent", conv["phone"] + (" (text)" if text_mode() else ""), actor)
         _conv_update(aid, **upd)
+    return status_ != "failed", (err or status_)
+
+
+def send_named_template(aid, template, params, preview, actor):
+    """Any other approved Meta template (e.g. the offer-letter one), only to someone who opted in."""
+    conv = conversation(aid)
+    problem = _can_message(conv) or (None if conv["opted_in"] else "The candidate hasn't opted in yet.")
+    if problem:
+        return False, problem
+    status_, err = _deliver(aid, conv["phone"], "template", preview, actor, template=template, params=params)
     return status_ != "failed", (err or status_)
 
 
@@ -754,11 +832,19 @@ def handle_message(ev):
         if YES_RE.match(text):
             _conv_update(aid, opted_in=1, opted_in_at=db.now())
             db.log("application", aid, "whatsapp_opted_in", "", "candidate")
+            try:   # shortlisted earlier → the candidate-portal sign-in now goes on WhatsApp too (once)
+                from . import portal
+                portal.send_whatsapp(aid, ACTOR)
+            except Exception as e:
+                db.log("application", aid, "candidate_portal_error", str(e)[:300], ACTOR)
             if bot_on() and conv["mode"] == "bot":
                 _dispatch(aid, greet=True)
         return  # nothing else happens before YES
     if ev.get("media_id"):
         db.log("application", aid, "whatsapp_file_received", ev.get("media_name") or "", "candidate")
+        msg_row = db.one("SELECT id FROM wa_messages WHERE provider_msg_id=? AND direction='in'", (ev["id"],)) if ev.get("id") else None
+        if media_path and msg_row and auto_file_document(aid, msg_row["id"], ev.get("text") or "", ev.get("media_name") or ""):
+            return
         if conversation(aid)["mode"] == "bot" and bot_on():
             _record("whatsapp", aid, "waiting", f"WhatsApp: {_app(aid)['name']} sent a file — file it as a document")
             send_text(aid, "Thank you, we've received your file. Our HR team will check it.", ACTOR)
@@ -990,7 +1076,7 @@ EARLY_STAGES = ("shortlisted", "contacted", "responded")
 BOT_SCHEMA = {
     "type": "object",
     "properties": {
-        "intent": {"type": "string", "enum": ["provide_details", "question", "pick_slot", "reschedule", "documents",
+        "intent": {"type": "string", "enum": ["provide_details", "question", "pick_slot", "other_time", "reschedule", "documents",
                                               "greeting", "salary_negotiation", "complaint", "offer_question",
                                               "wants_human", "not_interested", "unclear", "other"]},
         "notice_period_days": {"type": "integer", "description": "-1 if not stated in the candidate's messages"},
@@ -1020,7 +1106,11 @@ Strict rules:
   CTC as written (e.g. "12 LPA"); "" if not stated.
 - intent: salary_negotiation = asks about budget/salary range or tries to negotiate; offer_question = about an offer
   letter/joining terms; wants_human = asks for a person/call from HR; reschedule = wants to change a booked interview;
-  pick_slot = chooses one of the OFFERED SLOTS (set slot_choice to its number); unclear = you can't tell what they mean.
+  pick_slot = chooses one of the OFFERED SLOTS (set slot_choice to its number); other_time = asks for an interview
+  day/time that is NOT one of the OFFERED SLOTS (another day, evening, weekend, "any other time?"); unclear = you can't
+  tell what they mean.
+- Interview times: ONLY the OFFERED SLOTS exist. Never suggest, accept or promise any other day or time, never say
+  "we can arrange another time" or "I'll check". If no slots are offered, don't mention any times.
 - In reply: answer, then ask for at most two of the STILL MISSING details (if any). If slots are offered and not yet
   picked, ask them to reply with the slot number."""
 
@@ -1030,9 +1120,14 @@ PROCESS = ("Hiring process: a short screening call with a recruiter, a profile r
            "internal approvals, and finally the offer. Each step usually takes a few working days.")
 
 
+def details_for(a):
+    """The details the bot collects for THIS application (the JRF needs nothing from the candidate)."""
+    return DETAILS
+
+
 def _missing_details(a):
     out = []
-    for key, label in DETAILS:
+    for key, label in details_for(a):
         v = a.get(key)
         if v is None or (isinstance(v, str) and not v.strip()):
             out.append(label)
@@ -1048,7 +1143,7 @@ def _context(aid):
     job_info = (f"Title: {job['title']}\nLocation: {job['location'] or 'not stated'}\nRole type: {job['role_type'] or '-'}\n"
                 f"Experience: {db.exp_range(job['min_exp'], job['max_exp'])}\nMust-have skills: {job['must_have_skills'] or '-'}\n"
                 f"Nice-to-have: {job['nice_to_have_skills'] or '-'}\nDescription:\n{(job['jd_text'] or '-')[:3500]}")
-    known = "\n".join(f"- {label}: {a.get(k) if a.get(k) not in (None, '') else '(missing)'}" for k, label in DETAILS)
+    known = "\n".join(f"- {label}: {a.get(k) if a.get(k) not in (None, '') else '(missing)'}" for k, label in details_for(a))
     hist = "\n".join(f"{'CANDIDATE' if m['direction'] == 'in' else 'MITRA'}: {(m['body'] or '')[:500]}"
                      for m in messages(aid, 14) if m["kind"] in ("text", "template", "document", "image"))
     content = (f"<job>\n{job_info}\n</job>\n<process>\n{PROCESS}\n</process>\n"
@@ -1091,6 +1186,9 @@ def bot_turn(aid, greet=False):
 
     intent = r.get("intent", "unclear")
     if _step_on("agent_wa_details"):
+        if shared_number(aid):
+            return _handover(aid, "this WhatsApp number belongs to more than one candidate, so the bot can't tell who "
+                                  "is writing - check and save their details yourself")
         _save_details(aid, a, r)
     a = _app(aid)
     if intent in ("salary_negotiation", "complaint", "offer_question", "wants_human", "reschedule", "not_interested"):
@@ -1103,6 +1201,8 @@ def bot_turn(aid, greet=False):
         return _handover(aid, "a question the bot can't answer from the job information")
     if intent == "pick_slot" and slots and 1 <= int(r.get("slot_choice") or 0) <= len(slots):
         return _book(aid, slots[int(r["slot_choice"]) - 1])
+    if intent == "other_time" and (slots or (_needs_slots(aid, a) and _step_on("agent_wa_schedule"))):
+        return _only_these_slots(aid, a, slots)
     if intent == "unclear":
         n = (conv["unclear_count"] or 0) + 1
         _conv_update(aid, unclear_count=n)
@@ -1122,31 +1222,57 @@ def _clean_reply(text):
     return text[:900]
 
 
+APP_DETAIL_KEYS = ("current_ctc", "expected_ctc", "preferred_location", "availability")
+
+
+def shared_number(aid):
+    """True when this chat's WhatsApp number is also the consented number of a DIFFERENT candidate: then the bot
+    can't know who is writing, so nothing is saved automatically (answers must never land on the wrong person)."""
+    conv = conversation(aid)
+    if not conv or not conv["phone"]:
+        return False
+    row = db.one("""SELECT COUNT(DISTINCT a.candidate_id) n FROM wa_conversations w
+                    JOIN applications a ON a.id=w.application_id WHERE w.phone=? AND w.consent=1""", (conv["phone"],))
+    return bool(row and row["n"] > 1)
+
+
 def _save_details(aid, a, r):
+    """Answers go to THIS application only (shared_number() stops the bot first when a number isn't one person's)."""
     upd, got = {}, []
+    labels = dict(details_for(a))
     np_days = r.get("notice_period_days")
     if isinstance(np_days, (int, float)) and 0 <= np_days <= 365:
         upd["notice_period_days"] = int(np_days)
-    for key in ("current_ctc", "expected_ctc", "preferred_location", "availability"):
+    for key in APP_DETAIL_KEYS:
         v = (r.get(key) or "").strip()
         if v and v.lower() not in ("unknown", "not stated", "n/a", "-"):
-            upd[key] = v[:120]
+            upd[key] = v[:200]
     upd = {k: v for k, v in upd.items() if str(a.get(k) or "") != str(v)}
     if upd:
         db.update("applications", aid, dict(upd, updated_at=db.now()))
-        got = [dict(DETAILS)[k] + f": {v}" for k, v in upd.items()]
+        got = [labels.get(k, k.replace("_", " ")) + f": {v}" for k, v in upd.items()]
+    if got:
         db.log("application", aid, "whatsapp_details_collected", "; ".join(got), ACTOR)
 
 
 def _after_details(aid, a):
-    """All details in → move 'shortlisted/contacted' to 'responded' (as the recruiter's form does)."""
-    if a["stage"] in ("shortlisted", "contacted") and not _missing_details(a):
-        summary = "; ".join(f"{label}: {a.get(k)}" for k, label in DETAILS)
+    """All details in → move 'shortlisted/contacted' to 'responded' (as the recruiter's form does). Careers-website
+    applicants are contacted straight after applying, so for them 'new/ranked' count too; with careers_hr_review ON
+    HR then gets the 'confirm to proceed' approval."""
+    stages = ("shortlisted", "contacted")
+    src = db.one("SELECT c.source FROM applications x JOIN candidates c ON c.id=x.candidate_id WHERE x.id=?", (aid,))
+    if src and src["source"] in ("careers", "vendor"):
+        stages += ("new", "ranked")
+    if a["stage"] in stages and not _missing_details(a):
+        summary = "; ".join(f"{label}: {a.get(k)}" for k, label in details_for(a))
         db.update("applications", aid, {"candidate_response": ((a["candidate_response"] or "") +
                                                                f"\n[WhatsApp] {summary}").strip()})
         wf.move_stage(aid, "responded", ACTOR)
         _record("whatsapp", aid, "done", f"WhatsApp: {a['name']} shared all details → Responded (check fit → request HR approval)")
         _conv_update(aid, state="idle")
+        from . import careers
+        if careers.details_done(aid, ACTOR):
+            _record("whatsapp", aid, "done", f"WhatsApp: {a['name']} → sent to HR to confirm and proceed")
 
 
 def _greet(aid):
@@ -1171,7 +1297,14 @@ def _join(items):
 
 # ---------------------------------------------------------------- interview slots
 def _needs_slots(aid, a):
-    if not a["stage"].startswith("interview_"):
+    if a["stage"] == "panel_review":   # owner (27 Nov 2026): after the panel says proceed, ask the candidate for slots
+        try:
+            from . import panel_review
+            if not panel_review.summary(aid)["ok"]:
+                return False
+        except Exception:
+            return False
+    elif not a["stage"].startswith("interview_"):
         return False
     if db.one("SELECT 1 FROM interviews WHERE application_id=? AND result='scheduled'", (aid,)):
         return False
@@ -1214,6 +1347,19 @@ def free_slots(n=None, now=None):
     return out
 
 
+def _only_these_slots(aid, a, slots):
+    """Owner (27 Nov 2026): the bot offers ONLY the slots configured on the Agent page. A candidate asking for another
+    day / time gets the same list back with a clear 'these are the only times available' — never anything else."""
+    slots = [s for s in (slots or []) if s in free_slots(n=50)] or free_slots()
+    if not slots:
+        return _handover(aid, "the candidate asked for another interview time and no configured slots are free")
+    _conv_update(aid, state="offering_slots", pending_slots=json.dumps(slots), slots_offered_at=db.now(), unclear_count=0)
+    lines = "\n".join(f"{i}. {_slot_label(s)}" for i, s in enumerate(slots, 1))
+    db.log("application", aid, "whatsapp_other_time_refused", "Candidate asked for another time; offered only: " + ", ".join(slots), ACTOR)
+    return send_text(aid, "Sorry, these are the only interview times available right now:\n" + lines +
+                     "\nPlease reply with the number of the slot that suits you.", ACTOR)
+
+
 def _offer_slots(aid, a):
     slots = free_slots()
     if not slots:
@@ -1230,7 +1376,82 @@ def _offer_slots(aid, a):
     return ok, msg
 
 
+def slot_mode():
+    """'prefer' (default, owner 27 Nov 2026): the candidate's pick is noted for HR, who schedules the interview in MITRA
+    (Teams meeting via Power Automate). 'book': the bot books the interview itself (old behaviour)."""
+    return db.get_setting("wa_slot_mode", "prefer")
+
+
+def _prefer(aid, slot):
+    a = _app(aid)
+    db.update("applications", aid, {"preferred_interview_slot": slot})
+    _conv_update(aid, state="idle", pending_slots=None)
+    rnd = engage.next_round(aid)
+    db.log("application", aid, "whatsapp_slot_preferred", f"Round {rnd}: {slot}", ACTOR)
+    try:
+        engage.add_note(aid, f"Candidate prefers {_slot_label(slot)} for interview round {rnd} (WhatsApp). "
+                             "Schedule it in MITRA to send the Teams invite.", ACTOR)
+    except Exception:
+        pass
+    _record("whatsapp", aid, "done", f"WhatsApp: {a['name']} prefers {_slot_label(slot)} for round {rnd} — schedule it")
+    return send_text(aid, f"Thank you! I've noted {_slot_label(slot)} for your round {rnd} interview for {a['job_title']}. "
+                          "Our HR team will confirm it with a Microsoft Teams invite by email shortly.", ACTOR)
+
+
+def ask_details(aid, actor):
+    """HR shortlisted the candidate (owner, 28 Nov 2026): ask on WhatsApp for notice period, current / expected CTC
+    and location at once. Not opted in yet → the first (opt-in) message goes; after YES the bot asks the same.
+    Returns (ok, message)."""
+    if not configured():
+        return False, "WhatsApp is not set up"
+    a = _app(aid)
+    conv = conversation(aid)
+    num = normalize_phone((conv["phone"] if conv else "") or a.get("phone") or "")
+    if not num:
+        return False, "no WhatsApp number"
+    if conv and conv["opted_out"]:
+        return False, "the candidate opted out of WhatsApp"
+    if not conv or not conv["opted_in"]:
+        if not conv or not conv["consent"]:
+            set_consent(aid, num, True, f"{actor} (shortlisted; number from the application)")
+        ok, msg = send_template(aid, "optin", actor)
+        return ok, ("first message sent — the details are asked after the candidate replies YES" if ok else msg)
+    first = (a["name"] or "").split(" ")[0] or "there"
+    missing = _missing_details(a) or [label for _, label in details_for(a)]
+    _conv_update(aid, state="collecting", detail_asks=(conv["detail_asks"] or 0) + 1)
+    ok, msg = send_text(aid, f"Good news, {first}! 🎉 You've been shortlisted for the {a['job_title']} role. "
+                             f"To take it forward, could you please share your {_join(missing[:4])}?", actor)
+    if ok:
+        db.log("application", aid, "whatsapp_details_asked", "shortlisted", actor)
+    return ok, ("asked for the details" if ok else msg)
+
+
+def ask_slots(aid, actor):
+    """HR button / after the panel says proceed: offer the Agent page slots on WhatsApp. Returns (ok, message)."""
+    conv = conversation(aid)
+    if not configured():
+        return False, "WhatsApp is not set up (Settings → WhatsApp)."
+    if not conv or not conv["opted_in"] or conv["opted_out"]:
+        return False, "The candidate has not opted in to WhatsApp."
+    a = _app(aid)
+    if not _needs_slots(aid, a):
+        return False, "No interview round to arrange right now (panel not 'proceed' yet, or an interview is already scheduled)."
+    ok, msg = _offer_slots(aid, a)
+    db.log("application", aid, "whatsapp_slots_asked", msg if isinstance(msg, str) else "", actor)
+    return ok, msg
+
+
+def request_documents(aid, actor):
+    """When HR proceeds with the candidate: ask on WhatsApp for every document on the checklist (portal)."""
+    conv = conversation(aid)
+    if not configured() or not conv or not conv["opted_in"] or conv["opted_out"]:
+        return False, "WhatsApp: candidate not opted in"
+    return _nudge_documents(aid, _app(aid))
+
+
 def _book(aid, slot):
+    if slot_mode() == "prefer":
+        return _prefer(aid, slot)
     a = _app(aid)
     if not _needs_slots(aid, a):
         _conv_update(aid, state="idle", pending_slots=None)
@@ -1261,12 +1482,85 @@ def _nudge_documents(aid, a):
     if not missing:
         return False, "nothing missing"
     conv = conversation(aid)
-    _conv_update(aid, state="chasing_docs", doc_nudges=(conv["doc_nudges"] or 0) + 1, doc_nudged_at=db.now())
+    first = _missing_docs(aid)[0]
+    _conv_update(aid, state="chasing_docs", doc_nudges=(conv["doc_nudges"] or 0) + 1, doc_nudged_at=db.now(),
+                 doc_expected=first["id"])
     due = a["docs_due"] or ""
-    text = (f"Hi {(a['name'] or '').split(' ')[0]}, for the HR discussion we still need: {_join(missing[:6])}"
-            + (f" (due {due})" if due else "") + ". You can send clear scans or photos here, or reply to our email.")
+    text = (f"Hi {(a['name'] or '').split(' ')[0]}, for the HR discussion please share these documents"
+            + (f" (by {due})" if due else "") + ":\n" + "\n".join(f"• {m}" for m in missing)
+            + f"\n\nSend clear scans or photos here, one at a time — please start with: {first['name']}. "
+            "You can also reply to our email with the attachments.")
     db.log("application", aid, "whatsapp_documents_chased", f"{len(missing)} document(s)", ACTOR)
     return _say(aid, text)
+
+
+# Words that identify each checklist document in a WhatsApp file name / caption (owner's checklist)
+DOC_HINTS = [
+    (r"pan\b|pan[ _-]?card", r"\bpan\b"),
+    (r"licen[cs]e|\bdl\b|driving|aadh?aar|passport(?!.?size)|photo ?id|voter", r"photo id|licen|aadh?aar|passport \(|id proof"),
+    (r"address|utility|electricity|rent|bank statement", r"address"),
+    (r"offer|reliev|experience|employment|appointment", r"offer|reliev"),
+    (r"educat|degree|diploma|marks?(heet)?|certificate|transcript|10th|12th|b\.?tech|graduat", r"educat"),
+    (r"pay ?slip|salary|payroll", r"pay ?slip"),
+    (r"photo|passport.?size|selfie|pic", r"photograph|photo$"),
+    (r"resume|\bcv\b|curriculum", r"resume"),
+]
+
+
+def _missing_docs(aid):
+    return db.query("SELECT * FROM candidate_documents WHERE application_id=? AND status IN ('requested','rejected') "
+                    "ORDER BY id", (aid,))
+
+
+def _match_doc(missing, text):
+    t = (text or "").lower()
+    for file_re, doc_re in DOC_HINTS:
+        if re.search(file_re, t):
+            for d in missing:
+                if re.search(doc_re, d["name"].lower()):
+                    return d
+    return None
+
+
+def auto_file_document(aid, msg_id, caption, filename):
+    """Owner (27 Nov 2026): a file the candidate sends on WhatsApp during the HR discussion is saved for that
+    candidate as the matching checklist document (by its name / caption, else the one asked for last, else the
+    first missing one), then the next missing document is asked for. HR still verifies every document.
+    Returns True when the file was filed."""
+    a = _app(aid)
+    if not a or a["stage"] != "hr_discussion":
+        return False
+    missing = _missing_docs(aid)
+    if not missing:
+        return False
+    conv = conversation(aid) or {}
+    target = _match_doc(missing, f"{caption} {filename}") \
+        or next((d for d in missing if d["id"] == conv.get("doc_expected")), None) or missing[0]
+    try:
+        file_as_document(msg_id, target["id"], "candidate (WhatsApp)")
+    except Exception as e:
+        db.log("application", aid, "whatsapp_document_not_filed", str(e)[:300], "whatsapp")
+        return False
+    db.log("application", aid, "whatsapp_document_filed", f"{target['name']} ← {filename or 'file'}", "whatsapp")
+    left = _missing_docs(aid)
+    first = (a["name"] or "").split(" ")[0]
+    if left:
+        _conv_update(aid, doc_expected=left[0]["id"])
+        reply = (f"Thank you {first}, we've saved your {target['name']} ✅. Still needed: "
+                 + _join([d["name"] for d in left]) + f". Please send your {left[0]['name']} next.")
+    else:
+        _conv_update(aid, doc_expected=None, state="idle")
+        reply = (f"Thank you {first}, we've received all your documents ✅. Our HR team will verify them and "
+                 "get back to you.")
+        db.log("application", aid, "documents_all_received", "All checklist documents received on WhatsApp", "whatsapp")
+        try:
+            engage.add_note(aid, "All documents received on WhatsApp — verify them on the Documents card, then raise the RFA.",
+                            "whatsapp")
+        except Exception:
+            pass
+        _record("whatsapp", aid, "done", f"WhatsApp: {a['name']} sent every document — verify them and raise the RFA")
+    send_text(aid, reply, ACTOR)
+    return True
 
 
 # ================================================================ agent step (runs with the MITRA Agent)
@@ -1331,7 +1625,7 @@ def _direct_contacts(run):
     marks = ",".join("?" * len(DIRECT_STAGES))
     rows = db.query(f"""SELECT a.id, c.name, c.phone FROM applications a JOIN candidates c ON c.id=a.candidate_id
                         LEFT JOIN wa_conversations w ON w.application_id=a.id
-                        WHERE a.stage IN ({marks}) AND c.phone IS NOT NULL AND c.phone<>''
+                        WHERE COALESCE(c.is_demo,0)=0 AND a.stage IN ({marks}) AND c.phone IS NOT NULL AND c.phone<>''
                           AND (w.id IS NULL OR (w.consent=0 AND w.opted_out=0))
                         ORDER BY a.id""", DIRECT_STAGES)
     taken = {r["phone"] for r in db.query("SELECT phone FROM wa_conversations WHERE consent=1 OR opted_out=1")}
@@ -1369,7 +1663,49 @@ def check_connection():
         parts.append(f"quality {info['quality_rating']}")
     if not db.get_setting("whatsapp_app_secret"):
         parts.append("app secret still missing — incoming messages will be refused until you add it")
+    t = template_status()
+    if t:
+        parts.append(t[1])
     return True, ". ".join(parts) + "."
+
+
+def template_status():
+    """(all_ready, text): are the opt-in and follow-up templates APPROVED in Meta, in the configured language, with the
+    3 variables MITRA fills ({{1}} first name, {{2}} company, {{3}} job title)? None if the provider can't tell."""
+    p = provider()
+    if not hasattr(p, "templates"):
+        return None
+    try:
+        found = p.templates()
+    except Exception as e:
+        return False, f"Templates: couldn't read them ({str(e)[:200]})"
+    lang = db.get_setting("whatsapp_template_lang", "en") or "en"
+    ready, notes = True, []
+    for which in ("optin", "followup"):
+        name = db.get_setting(f"whatsapp_template_{which}", f"mitra_{which}")
+        rows = [t for t in found if t.get("name") == name]
+        row = next((t for t in rows if t.get("language") == lang), rows[0] if rows else None)
+        if not row:
+            ready = False
+            notes.append(f"{name}: not found in Meta")
+            continue
+        body = next((c.get("text", "") for c in row.get("components") or [] if c.get("type") == "BODY"), "")
+        nvars = len(set(re.findall(r"\{\{\s*(\d+)\s*\}\}", body)))
+        st = row.get("status", "?")
+        # keep Meta's approved wording in MITRA: chat history and previews show exactly what the candidate gets
+        db.set_setting(f"whatsapp_template_body_{which}", body)
+        db.set_setting(f"whatsapp_template_status_{which}", st)
+        note = f"{name} ({row.get('language')}): {st}"
+        if st != "APPROVED":
+            ready = False
+        if row.get("language") != lang:
+            ready = False
+            note += f" — language differs from the setting '{lang}'"
+        if nvars != 3:
+            ready = False
+            note += f" — has {nvars} variables, MITRA sends 3"
+        notes.append(note)
+    return ready, "Templates: " + "; ".join(notes)
 
 
 def test_message(to_number):

@@ -20,6 +20,7 @@
     <label class="f">Message</label><textarea name="body" style="min-height:300px" required>{{ body }}</textarea>
     <label class="f">Send via</label>
     <select name="channel" style="max-width:420px">
+      <option value="pa" {% if not pa_ok %}disabled{% endif %} {% if channel == 'pa' %}selected{% endif %}>Outlook via Power Automate{% if not pa_ok %} — switch on in Settings{% endif %}</option>
       <option value="smtp" {% if not smtp_ok %}disabled{% endif %} {% if channel == 'smtp' %}selected{% endif %}>Email (SMTP){% if not smtp_ok %} — set up in Settings{% endif %}</option>
       <option value="flow" {% if not flow_ok %}disabled{% endif %} {% if channel == 'flow' %}selected{% endif %}>Outlook via Copilot / Power Automate{% if not flow_ok %} — set up in Settings{% endif %}</option>
       <option value="manual" {% if channel == 'manual' %}selected{% endif %}>I'll send it myself — just log it</option>

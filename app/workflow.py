@@ -9,6 +9,15 @@ APPROVAL_CHAINS = {
     "rfa": ["HR", "FINANCE", "CEO"],
 }
 
+def chain_enabled(entity_type):
+    """candidate_hr and panel approvals are OFF unless switched back on (owner, 27 Nov 2026)."""
+    if entity_type == "candidate_hr":
+        return db.get_setting("candidate_hr_approval", "0") == "1"
+    if entity_type == "panel":
+        return db.get_setting("panel_approval", "0") == "1"
+    return True
+
+
 APPROVAL_LABELS = {
     "jrf": "JRF approval",
     "job_post": "Job post review (LinkedIn)",
@@ -81,6 +90,61 @@ def pending_for_role(role):
                     "ORDER BY created_at", (role,))
 
 
+TEAM_REVIEWS = {"job_post": ("HR", "RECRUITER")}   # owner 29 Nov 2026: any HR / recruiter (incl. the HR head) reviews job posts
+
+
+def may_review(entity_type, user):
+    """Team reviews (job posts): anyone in the HR team decides, no named head needed."""
+    from .access import roles_of
+    team = TEAM_REVIEWS.get(entity_type)
+    return bool(team and user and (roles_of(user) & set(team + ("ADMIN",))))
+
+
+def pending_for_user(user):
+    """What this person can decide now: their role's levels — minus levels whose chosen head (Settings) is someone
+    else — plus every level they head or cover as backup, plus team reviews (job posts) for the HR team."""
+    if user["role"] == "ADMIN":
+        return pending_for_role("ADMIN")
+    team = [t for t in TEAM_REVIEWS if may_review(t, user)]
+    rows = _pending_by_roles(user)
+    if team:
+        seen = {r["id"] for r in rows}
+        rows += [r for r in db.query(f"SELECT * FROM approvals WHERE status='pending' AND entity_type IN "
+                                     f"({','.join('?' * len(team))}) ORDER BY created_at", tuple(team)) if r["id"] not in seen]
+    return rows
+
+
+def _pending_by_roles(user):
+    from .access import head, head_roles
+    email = (user.get("email") or "").strip().lower()
+    mine = head_roles(email)
+    roles = [r for r in [user["role"]] if not head(r) or r in mine] + [r for r in mine if r != user["role"]]
+    if not roles:
+        return []
+    return db.query(f"SELECT * FROM approvals WHERE status='pending' AND approver_role IN ({','.join('?' * len(roles))}) "
+                    "AND entity_type NOT IN ('job_post') ORDER BY created_at", tuple(roles))
+
+
+def acting_roles(user):
+    """Approver roles this person can act as: their own role (unless Settings names another head for it) plus every
+    level they head or cover as backup. ADMIN acts as every approver."""
+    if user["role"] == "ADMIN":
+        return {"HR", "FINANCE", "CEO", "PANEL", "ADMIN"}
+    from .access import head, head_roles
+    email = (user.get("email") or "").strip().lower()
+    mine = set(head_roles(email))
+    return {r for r in [user["role"]] if not head(r) or r in mine} | mine
+
+
+def may_edit_in_approval(entity_type, entity_id, user):
+    """Owner (27 Nov 2026): while a JRF / RFA is in approval, every approver of its chain (HR head, Finance head, CEO —
+    or their backups) and Admin may edit the complete form."""
+    ch = chain(entity_type, entity_id)
+    if not ch or not any(c["status"] in ("pending", "waiting") for c in ch):
+        return False
+    return bool(acting_roles(user) & ({c["approver_role"] for c in ch} | {"ADMIN"}))
+
+
 def within_limit(ap, approver):
     """Finance approving an RFA whose CTC is within that person's approval limit → the chain can finish there."""
     if not approver or ap["entity_type"] != "rfa" or ap["approver_role"] != "FINANCE":
@@ -99,7 +163,17 @@ def decide(approval_id, decision, comments, actor_name, actor_role, approver=Non
     ap = db.one("SELECT * FROM approvals WHERE id = ?", (approval_id,))
     if not ap or ap["status"] != "pending":
         raise ValueError("This approval is not pending.")
-    if actor_role not in (ap["approver_role"], "ADMIN"):
+    from .access import head, may_decide_as_head
+    h = head(ap["approver_role"])
+    if ap["entity_type"] in TEAM_REVIEWS:
+        if actor_role != "ADMIN" and not may_review(ap["entity_type"], approver or {"role": actor_role}):
+            raise PermissionError("Only the HR team (HR head, HR, recruiters) can review job posts.")
+    elif approver is not None and actor_role != "ADMIN" and h:
+        # a head is chosen for this level (Settings → Users & roles → Approvers): only that person or their backup
+        if not may_decide_as_head(ap["approver_role"], approver.get("email")):
+            raise PermissionError(f"Only the {ROLE_LABELS.get(ap['approver_role'], ap['approver_role'])} approver "
+                                  f"chosen in Settings ({h}) can decide this level.")
+    elif actor_role not in (ap["approver_role"], "ADMIN"):
         raise PermissionError(f"Only {ap['approver_role']} can decide this level.")
     status = "approved" if decision == "approve" else "rejected"
     db.update("approvals", approval_id, {"status": status, "comments": comments,
@@ -128,6 +202,9 @@ def decide(approval_id, decision, comments, actor_name, actor_role, approver=Non
 
 
 def _notify_pending(entity_type, entity_id):
+    from . import demo
+    if demo.entity(entity_type, entity_id):
+        return   # demo data: no Teams / email notice
     ap = db.one("SELECT * FROM approvals WHERE entity_type=? AND entity_id=? AND status='pending'",
                 (entity_type, entity_id))
     if ap:
@@ -164,7 +241,8 @@ def approval_packet(entity_type, entity_id, show_ctc=True):
     """The data an approver needs to decide: the JRF, or the candidate with score, interviews, documents and terms.
     Used by the approval notice (flow payload / email), the Copilot API and the docs. CTC only when show_ctc."""
     if entity_type == "jrf":
-        r = db.one("SELECT * FROM requisitions WHERE id=?", (entity_id,))
+        r = db.one("SELECT r.*, u.name hod_name FROM requisitions r LEFT JOIN users u ON u.id=r.hod_id WHERE r.id=?",
+                   (entity_id,))
         if not r:
             return {}
         p = {"kind": "jrf", "jrf_id": entity_id, "title": r["title"], "department": r["department"],
@@ -172,6 +250,11 @@ def approval_packet(entity_type, entity_id, show_ctc=True):
              "experience": db.exp_range(r["min_exp"], r["max_exp"]), "mpp_code": r.get("mpp_code"),
              "must_have_skills": r["must_have_skills"], "nice_to_have_skills": r["nice_to_have_skills"],
              "justification": r["justification"], "status": r["status"], "raised_at": r["created_at"]}
+        from . import jrf_fields
+        p["jrf_no"] = jrf_fields.jrf_no(r)
+        # every JRF field (owner: all of them go to all three approval levels), sheet order, '-' when empty
+        p["jrf"] = dict(jrf_fields.approval_fields(r, show_money=show_ctc))
+        p["jd_text"] = r.get("jd_text") or ""
         if show_ctc:
             p["budget"] = " – ".join(x for x in (r["budget_min"], r["budget_max"]) if x) or None
         return p
@@ -199,19 +282,46 @@ def approval_packet(entity_type, entity_id, show_ctc=True):
                      "matched_skills": (res.get("matched_skills") or [])[:6],
                      "missing_skills": (res.get("missing_skills") or [])[:4]},
          "interviews": [{"round": i["round"], "result": i["result"], "rating": i["rating"], "feedback": i["feedback"],
-                         "panel": i["panel_names"], "when": i["scheduled_at"]}
+                         "panel": i["panel_names"], "when": i["scheduled_at"],
+                         "recommendation": i.get("recommendation"), "technical": i.get("technical_rating"),
+                         "communication": i.get("communication_rating"), "culture": i.get("culture_rating"),
+                         "strengths": i.get("strengths"), "concerns": i.get("concerns"), "by": i.get("feedback_by")}
                         for i in db.query("SELECT * FROM interviews WHERE application_id=? ORDER BY round", (entity_id,))]}
+    p["candidate"].update(preferred_location=a.get("preferred_location"), availability=a.get("availability"))
     if entity_type == "rfa":
         from . import documents
         ds = documents.summary(entity_id)
         p["documents"] = {"verified": ds["verified"], "total": ds["total"], "all_verified": ds["all_verified"],
                           "missing": ds["missing"], "to_verify": ds["to_verify"]}
         p["hr_discussion_notes"] = a.get("hr_discussion_notes")
+        # owner (27 Nov 2026): the RFA approvers get everything needed to take the candidate into the company
+        p["documents"]["list"] = [{"name": d["name"], "status": d["status"]} for d in documents.for_app(entity_id)]
+        p["candidate"].update(email=a.get("email"), phone=a.get("phone"))
+        p["screening_notes"] = a.get("screening_notes")
+        p["candidate_reply"] = a.get("candidate_response")
+        p["applied_on"] = (a.get("created_at") or "")[:10]
+        try:
+            from . import panel_review
+            p["panel_reviews"] = [{"by": r.get("responder_name") or r["email"], "decision": r.get("decision"),
+                                   "rating": r.get("rating"), "comments": r.get("comments")}
+                                  for r in panel_review.for_app(entity_id) if r["status"] == "responded"]
+        except Exception:
+            p["panel_reviews"] = []
         rfa = db.one("SELECT * FROM rfas WHERE application_id=?", (entity_id,)) or {}
         p["terms"] = {"designation": rfa.get("proposed_designation"), "joining_date": rfa.get("proposed_joining_date"),
                       "justification": rfa.get("justification")}
+        try:
+            from . import rfa_fields
+            p["rfa_form"] = rfa_fields.rows(entity_id, show_money=show_ctc)
+        except Exception:
+            p["rfa_form"] = []
         if show_ctc:
             p["terms"]["proposed_ctc"] = rfa.get("proposed_ctc")
+            try:
+                from .insights import rfa_budget_line
+                p["terms"]["budget_check"] = rfa_budget_line(entity_id)
+            except Exception:
+                pass
     if show_ctc:
         p["ctc"] = {"current": a.get("current_ctc"), "expected": a.get("expected_ctc")}
     return p
@@ -221,29 +331,57 @@ def packet_text(packet):
     """Plain-text version of approval_packet() for emails / Teams cards."""
     if not packet:
         return ""
-    if packet["kind"] == "jrf":
-        rows = [("Role", packet["title"]), ("Department", packet["department"]), ("Headcount", packet["headcount"]),
-                ("Location", packet["location"]), ("Experience", packet["experience"]), ("MPP code", packet.get("mpp_code")),
-                ("Must-have skills", packet["must_have_skills"]), ("Budget", packet.get("budget")),
-                ("Justification", packet["justification"])]
+    if packet["kind"] == "jrf":  # the whole JRF: every field, then the job description
+        text = "\n".join(f"{k}: {v}" for k, v in (packet.get("jrf") or {}).items())
+        jd = (packet.get("jd_text") or "").strip()
+        if jd:
+            text += "\n\nJob description:\n" + (jd if len(jd) <= 6000 else jd[:6000] + "…")
+        return text
     elif packet["kind"] == "job_post":
         rows = [("Job", packet["title"]), ("Post", packet.get("post_text"))]
     else:
         c, rk = packet["candidate"], packet["ranking"]
-        rows = [("Candidate", c["name"]), ("Job", packet["job"]["title"]), ("Current", f"{c['current_title'] or ''} {('@ ' + c['current_company']) if c['current_company'] else ''}".strip()),
+        rows = [("Candidate", c["name"]), ("Job", packet["job"]["title"]),
+                ("Email / phone", " / ".join(x for x in (c.get("email"), c.get("phone")) if x) if packet["kind"] == "rfa" else None),
+                ("Applied on", packet.get("applied_on")), ("Current", f"{c['current_title'] or ''} {('@ ' + c['current_company']) if c['current_company'] else ''}".strip()),
                 ("Experience", f"{c['total_exp']} yrs" if c["total_exp"] is not None else None),
                 ("AI score", f"{rk['score']} ({(rk['recommendation'] or '').replace('_', ' ')})" if rk["score"] is not None else None),
                 ("Strengths", ", ".join(rk["matched_skills"])), ("Gaps", ", ".join(rk["missing_skills"]))]
-        rows += [(f"Interview R{i['round']}", f"{i['result']}, {i['rating'] or '-'}/5 {i['feedback'] or ''}".strip())
-                 for i in packet["interviews"]]
+        rows += [("Notice period", f"{c['notice_period_days']} days" if c.get("notice_period_days") is not None else None),
+                 ("Location / preferred", " / ".join(x for x in (c.get("location"), c.get("preferred_location")) if x)),
+                 ("Availability", c.get("availability"))]
+        from .engage import RECOMMENDATIONS
+        if packet["kind"] == "rfa":
+            rows += [("Candidate's reply", packet.get("candidate_reply")), ("Screening notes", packet.get("screening_notes"))]
+            for pr in packet.get("panel_reviews") or []:
+                from .panel_review import DECISIONS
+                rows.append((f"Panel review ({pr['by']})", " · ".join(x for x in (
+                    DECISIONS.get(pr["decision"] or "", pr["decision"] or ""), f"{pr['rating']}/5" if pr.get("rating") else "",
+                    pr.get("comments") or "") if x)))
+        for i in packet["interviews"]:
+            subs = ", ".join(f"{k} {i[k]}/5" for k in ("technical", "communication", "culture") if i.get(k))
+            rows.append((f"Interview R{i['round']}",
+                         " · ".join(x for x in (i["result"], f"overall {i['rating']}/5" if i["rating"] else "",
+                                                RECOMMENDATIONS.get(i.get("recommendation") or "", ""), subs,
+                                                f"by {i['by']}" if i.get("by") else "") if x)))
+            rows += [(f"  R{i['round']} strengths", i.get("strengths")), (f"  R{i['round']} concerns", i.get("concerns")),
+                     (f"  R{i['round']} notes", i["feedback"])]
         if packet.get("terms"):
             t = packet["terms"]
-            rows += [("Proposed CTC", t.get("proposed_ctc")), ("Designation", t.get("designation")),
+            rows += [("Proposed CTC", t.get("proposed_ctc")), ("Budget check", t.get("budget_check")),
+                     ("Designation", t.get("designation")),
                      ("Joining", t.get("joining_date")),
-                     ("Documents", f"{packet['documents']['verified']}/{packet['documents']['total']} verified")]
+                     ("Documents", f"{packet['documents']['verified']}/{packet['documents']['total']} verified"
+                      + (": " + ", ".join(f"{d['name']} ({d['status']})" for d in packet["documents"].get("list") or [])
+                         if packet["documents"].get("list") else "")),
+                     ("HR discussion", packet.get("hr_discussion_notes")), ("Justification", t.get("justification"))]
         if packet.get("ctc"):
             rows.append(("Current / expected CTC", f"{packet['ctc']['current'] or '-'} / {packet['ctc']['expected'] or '-'}"))
-    return "\n".join(f"{k}: {v}" for k, v in rows if v not in (None, "", []))
+    text = "\n".join(f"{k}: {v}" for k, v in rows if v not in (None, "", []))
+    if packet.get("rfa_form"):   # the company's RFA form, section by section (owner, 27 Nov 2026)
+        text += "\n\nRFA FORM\n" + "\n".join(
+            f"— {sec} —\n" + "\n".join(f"{lab}: {val}" for lab, val in items) for sec, items in packet["rfa_form"])
+    return text
 
 
 def _email_approvers(ap, packet):
@@ -305,7 +443,12 @@ def _on_chain_done(entity_type, entity_id, approved, actor, comments=""):
     if entity_type == "jrf":
         if approved:
             db.update("requisitions", entity_id, {"status": "approved", "updated_at": db.now()})
-            create_job_from_requisition(entity_id, actor)
+            job_id = create_job_from_requisition(entity_id, actor)
+            try:   # MITRA agent: draft the LinkedIn / careers post for HR review immediately (if the agent is on)
+                from . import agent
+                agent.start_work_now(job_id)
+            except Exception as e:
+                db.log("jrf", entity_id, "agent_post_draft_error", str(e), actor)
         else:
             db.update("requisitions", entity_id, {"status": "rejected", "updated_at": db.now()})
     elif entity_type == "job_post":
@@ -330,10 +473,38 @@ def _on_chain_done(entity_type, entity_id, approved, actor, comments=""):
 
 
 # ---------------------------------------------------------------- jobs
+def jrf_draft_for_job(job_id, actor="system", hod_id=None):
+    """A job post created by hand gets its JRF at once: a requisition with the job's details, status 'submitted'
+    (= JRF draft with HR, JRF No given), linked to the job. HR completes it and raises it (HR → Finance → CEO).
+    Returns the requisition id (the existing one if the job already has a JRF)."""
+    j = db.one("SELECT * FROM jobs WHERE id = ?", (job_id,))
+    if not j:
+        return None
+    if j["requisition_id"]:
+        return j["requisition_id"]
+    rid = db.insert("requisitions", {
+        "title": j["title"], "department": j["department"], "location": j["location"], "role_type": j["role_type"],
+        "min_exp": j["min_exp"], "max_exp": j["max_exp"], "must_have_skills": j["must_have_skills"],
+        "nice_to_have_skills": j["nice_to_have_skills"], "jd_text": j["jd_text"], "headcount": 1,
+        "hod_id": hod_id, "status": "submitted"})
+    from . import jrf_fields
+    jrf_fields.ensure_no(rid)
+    db.update("jobs", job_id, {"requisition_id": rid})
+    db.log("jrf", rid, "jrf_draft_from_job", f"JRF draft for job post #{job_id}", actor)
+    db.log("job", job_id, "jrf_draft_created", f"JRF-{rid}", actor)
+    from . import jrf_fill
+    jrf_fill.fill_later(rid, actor)  # fill the remaining fields from the job + Claude
+    return rid
+
+
 def create_job_from_requisition(req_id, actor="system"):
     r = db.one("SELECT * FROM requisitions WHERE id = ?", (req_id,))
     existing = db.one("SELECT id FROM jobs WHERE requisition_id = ?", (req_id,))
-    if existing:
+    if existing:  # job post made first (its JRF draft was created with it): bring it in line with the approved JRF
+        upd = {k: r[k] for k in ("title", "department", "location", "role_type", "min_exp", "max_exp",
+                                 "must_have_skills", "nice_to_have_skills", "jd_text") if r[k] not in (None, "")}
+        if upd:
+            db.update("jobs", existing["id"], upd)
         return existing["id"]
     job_id = db.insert("jobs", {
         "requisition_id": req_id, "title": r["title"], "department": r["department"],
@@ -367,6 +538,8 @@ def submit_job_post_for_review(job_id, actor):
 
 def publish_job_post(job_id, actor):
     job = db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    from . import careers
+    careers.publish(job_id, actor)  # careers website + LinkedIn via the Power Automate outbox
     ok = flows.emit("job_post.approved", job_payload(job))
     db.log("job", job_id, "linkedin_flow_triggered" if ok else "linkedin_flow_not_configured", "", actor)
 
@@ -398,6 +571,11 @@ def move_stage(app_id, stage, actor, reason=None):
     db.log("application", app_id, "stage_changed", f"{STAGE_LABEL.get(a['stage'])} -> {STAGE_LABEL.get(stage)}"
            + (f" ({reason})" if reason else ""), actor)
     flows.emit("stage.changed", {"application_id": app_id, "from": a["stage"], "to": stage, "reason": reason})
+    try:   # candidate portal: onboarded / rejected / withdrawn → access ends (owner, 28 Nov 2026)
+        from . import portal
+        portal.on_stage(app_id, stage, actor)
+    except Exception as e:
+        db.log("application", app_id, "candidate_portal_error", str(e)[:300], actor)
     try:
         from . import zoho
         if zoho.configured() and db.get_setting("zoho_push_status") == "1":

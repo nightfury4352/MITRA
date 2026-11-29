@@ -1,0 +1,270 @@
+<title>MITRA Hosting Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; two architecture figures (today vs proposed) carry the argument, tables carry the checklist */
+:root{
+  --bg:#f5f7f9; --paper:#ffffff; --ink:#18232f; --muted:#5a6777; --line:#d5dde5;
+  --inside:#0f766e; --inside-soft:#e3f3f1; --outside:#b45309; --outside-soft:#fbf0e2; --risk:#b42318; --risk-soft:#fdecea;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#11171d; --paper:#18212a; --ink:#e3e9ef; --muted:#9aa8b6; --line:#2c3a47;
+  --inside:#4fd1c0; --inside-soft:#123430; --outside:#f0a64a; --outside-soft:#3a2a14; --risk:#f97066; --risk-soft:#3d1c1a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#11171d; --paper:#18212a; --ink:#e3e9ef; --muted:#9aa8b6; --line:#2c3a47;
+  --inside:#4fd1c0; --inside-soft:#123430; --outside:#f0a64a; --outside-soft:#3a2a14; --risk:#f97066; --risk-soft:#3d1c1a; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 56px}
+main{max-width:980px;margin:0 auto;display:grid;gap:28px}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.15;margin:0 0 6px;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:22px;margin:0 0 10px;text-wrap:balance}
+h3{font-size:16px;margin:18px 0 6px}
+p{margin:0 0 10px;max-width:72ch}
+.lead{color:var(--muted);font-size:17px}
+.eyebrow{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+section{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:22px clamp(16px,3vw,28px)}
+code,.mono{font-family:var(--mono);font-size:.9em}
+.answer{border-left:4px solid var(--risk);background:var(--risk-soft);border-radius:8px;padding:14px 16px;margin:10px 0}
+.rec{border-left:4px solid var(--inside);background:var(--inside-soft);border-radius:8px;padding:14px 16px;margin:10px 0}
+figure{margin:14px 0 0;overflow-x:auto}
+figure svg{display:block;width:100%;min-width:720px;height:auto;color:var(--ink)}
+figcaption{color:var(--muted);font-size:14px;margin-top:8px;max-width:80ch}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:22px;height:0;border-top:2px solid currentColor;display:inline-block}
+.sw.in{color:var(--inside)} .sw.out{color:var(--outside)} .sw.opt{color:var(--muted);border-top-style:dashed}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td:first-child{white-space:nowrap;font-weight:600}
+.pill{display:inline-block;font:500 12px var(--mono);padding:2px 8px;border-radius:99px;white-space:nowrap}
+.pill.go{background:var(--inside-soft);color:var(--inside)} .pill.ask{background:var(--outside-soft);color:var(--outside)} .pill.no{background:var(--risk-soft);color:var(--risk)}
+ol,ul{margin:0 0 10px;padding-left:22px} li{margin:4px 0;max-width:72ch}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.grid2>div{min-width:0}
+.card{border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.card h3{margin-top:0}
+small,.muted{color:var(--muted)}
+</style>
+
+<main>
+<header>
+  <div class="eyebrow">MITRA · Mobily Infotech Recruitment AI · hosting proposal</div>
+  <h1>MITRA Hosting Architecture</h1>
+  <p class="lead">How MITRA runs today as a proof of concept, how it can run inside MIT's local network next to the TA portal, and what the service desk needs to confirm.</p>
+</header>
+
+<section>
+  <h2>Your question: if I expose my laptop with a tunnel, can people reach MITRA from the internet?</h2>
+  <div class="answer">
+    <p><b>Technically yes, but don't use it for the HOD or the team.</b> A tunnel (ngrok today) gives MITRA a public internet address. On purpose, MITRA only lets the tunnel reach the integration endpoints that Power Automate, the careers site and WhatsApp call (<code>/webhooks/…</code>). Every page with candidate data refuses tunnel visitors, because MITRA has no sign-in yet; anyone with the link would see everything.</p>
+    <p style="margin:0">On the company network, a tunnel also goes around the firewall from the inside. Security will see that as a policy breach, so the HOD is right to say no.</p>
+  </div>
+  <div class="rec"><p style="margin:0"><b>Proposal:</b> run MITRA on a VMware server inside MIT's network, like the TA portal. Users reach it over the LAN. The server only makes <b>outbound</b> HTTPS calls to an allow-list (Claude API, Zoho), sends mail through MIT's internal SMTP relay, and exchanges data with the TA portal inside the network. Nothing is exposed to the internet unless MIT later decides to publish <code>/webhooks</code> only, through its own DMZ reverse proxy.</p></div>
+</section>
+
+<section>
+  <div class="eyebrow">Today · proof of concept</div>
+  <h2>MITRA on a laptop, reachable through a tunnel</h2>
+  <figure>
+    <svg viewBox="0 0 920 360" role="img" aria-label="Today MITRA runs on a laptop; cloud services reach it through a public ngrok tunnel, and the laptop calls Claude, Zoho and mail directly over the internet.">
+      <defs>
+        <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+      </defs>
+      <!-- laptop -->
+      <rect x="20" y="70" width="240" height="210" rx="10" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <text x="40" y="98" font-size="13" font-weight="600" fill="currentColor">Owner's laptop</text>
+      <rect x="40" y="112" width="200" height="60" rx="6" fill="none" stroke="currentColor"/>
+      <text x="140" y="138" font-size="13" text-anchor="middle" fill="currentColor" font-weight="600">MITRA app :8001</text>
+      <text x="140" y="157" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">pages, AI ranking, workflow</text>
+      <rect x="40" y="190" width="200" height="60" rx="6" fill="none" stroke="currentColor"/>
+      <text x="140" y="216" font-size="13" text-anchor="middle" fill="currentColor" font-weight="600">mitra.db + resumes</text>
+      <text x="140" y="235" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">candidate data on the laptop</text>
+      <!-- tunnel -->
+      <rect x="350" y="120" width="190" height="80" rx="40" fill="var(--risk-soft)" stroke="var(--risk)" stroke-width="1.5"/>
+      <text x="445" y="154" font-size="13" text-anchor="middle" fill="var(--risk)" font-weight="600">ngrok tunnel</text>
+      <text x="445" y="173" font-size="11.5" text-anchor="middle" fill="var(--risk)">public internet address</text>
+      <line x1="350" y1="160" x2="262" y2="142" stroke="var(--risk)" stroke-width="1.6" marker-end="url(#a1)"/>
+      <text x="300" y="128" font-size="11" text-anchor="middle" fill="var(--risk)">/webhooks only</text>
+      <!-- cloud services -->
+      <g font-size="12" fill="currentColor">
+        <rect x="640" y="30" width="260" height="46" rx="6" fill="none" stroke="currentColor"/>
+        <text x="652" y="50" font-weight="600">Power Automate · mobily.com.sa</text><text x="652" y="67" opacity=".75">JRF approvals in Teams, emails</text>
+        <rect x="640" y="88" width="260" height="46" rx="6" fill="none" stroke="currentColor"/>
+        <text x="652" y="108" font-weight="600">Power Automate · mobilyinfotech.in</text><text x="652" y="125" opacity=".75">Teams meetings, panel questions</text>
+        <rect x="640" y="146" width="260" height="46" rx="6" fill="none" stroke="currentColor"/>
+        <text x="652" y="166" font-weight="600">Careers website (Vercel)</text><text x="652" y="183" opacity=".75">job list, applications</text>
+        <rect x="640" y="204" width="260" height="46" rx="6" fill="none" stroke="currentColor"/>
+        <text x="652" y="224" font-weight="600">WhatsApp (Meta)</text><text x="652" y="241" opacity=".75">candidate chat bot</text>
+      </g>
+      <g stroke="var(--risk)" stroke-width="1.4" fill="none">
+        <path d="M640,53 C590,53 580,140 542,150" marker-end="url(#a1)"/>
+        <path d="M640,111 C600,111 585,150 542,156"/>
+        <path d="M640,169 C600,169 585,166 542,164"/>
+        <path d="M640,227 C590,227 580,180 542,172"/>
+      </g>
+      <text x="590" y="270" font-size="11" text-anchor="middle" fill="var(--risk)">they call in · polls every 2 min / webhooks</text>
+      <!-- outbound -->
+      <g font-size="12" fill="currentColor">
+        <rect x="350" y="290" width="150" height="46" rx="6" fill="none" stroke="currentColor"/><text x="425" y="310" text-anchor="middle" font-weight="600">Claude API</text><text x="425" y="327" text-anchor="middle" opacity=".75">ranking, drafting</text>
+        <rect x="520" y="290" width="150" height="46" rx="6" fill="none" stroke="currentColor"/><text x="595" y="310" text-anchor="middle" font-weight="600">Zoho Recruit</text><text x="595" y="327" text-anchor="middle" opacity=".75">zoho.in</text>
+        <rect x="690" y="290" width="150" height="46" rx="6" fill="none" stroke="currentColor"/><text x="765" y="310" text-anchor="middle" font-weight="600">Mail (SMTP)</text><text x="765" y="327" text-anchor="middle" opacity=".75">candidate emails</text>
+      </g>
+      <g stroke="var(--outside)" stroke-width="1.4" fill="none">
+        <path d="M200,282 C210,320 300,313 348,313" marker-end="url(#a1)"/>
+        <path d="M230,282 C260,350 480,352 518,326" marker-end="url(#a1)"/>
+        <path d="M255,270 C330,355 650,356 688,330" marker-end="url(#a1)"/>
+      </g>
+      <text x="150" y="330" font-size="11" fill="var(--outside)">HTTPS out from the laptop</text>
+    </svg>
+    <figcaption>Fine for a proof of concept, not for MIT: candidate data lives on one laptop, and the integrations depend on a public tunnel to it.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <div class="eyebrow">Proposed · inside MIT's local network</div>
+  <h2>MITRA on a VMware server next to the TA portal</h2>
+  <figure>
+    <svg viewBox="0 0 920 470" role="img" aria-label="Proposed: MITRA runs on a VM inside MIT's network, users and the TA portal reach it over the LAN, it calls Claude and Zoho outbound through the firewall allow-list, sends mail via the internal SMTP relay, and optionally receives webhooks only through a DMZ reverse proxy.">
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+      </defs>
+      <!-- MIT network boundary -->
+      <rect x="16" y="16" width="566" height="438" rx="14" fill="var(--inside-soft)" stroke="var(--inside)" stroke-width="1.6" stroke-dasharray="7 5"/>
+      <text x="34" y="42" font-size="13" font-weight="600" fill="var(--inside)">MIT local network (not exposed to the internet)</text>
+      <!-- users -->
+      <rect x="36" y="62" width="200" height="56" rx="6" fill="var(--paper)" stroke="currentColor"/>
+      <text x="136" y="86" font-size="13" text-anchor="middle" font-weight="600" fill="currentColor">HR, HOD, approvers</text>
+      <text x="136" y="104" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">browser on the LAN</text>
+      <!-- MITRA VM -->
+      <rect x="300" y="62" width="230" height="130" rx="8" fill="var(--paper)" stroke="var(--inside)" stroke-width="2"/>
+      <text x="415" y="88" font-size="13.5" text-anchor="middle" font-weight="700" fill="currentColor">MITRA server (VMware VM)</text>
+      <text x="415" y="110" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".8">sourcing · AI ranking · outreach</text>
+      <text x="415" y="128" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".8">interviews · RFA · offers</text>
+      <text x="415" y="152" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".8">database + resumes stay here</text>
+      <text x="415" y="176" font-size="11" text-anchor="middle" fill="var(--inside)">sign-in (SSO) added before go-live</text>
+      <line x1="238" y1="90" x2="298" y2="90" stroke="var(--inside)" stroke-width="1.6" marker-end="url(#a2)"/>
+      <text x="268" y="80" font-size="11" text-anchor="middle" fill="var(--inside)">HTTPS</text>
+      <!-- TA portal -->
+      <rect x="36" y="210" width="200" height="74" rx="6" fill="var(--paper)" stroke="currentColor"/>
+      <text x="136" y="236" font-size="13" text-anchor="middle" font-weight="600" fill="currentColor">TA portal (existing)</text>
+      <text x="136" y="254" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">system of record:</text>
+      <text x="136" y="270" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">JRF approvals, employees</text>
+      <path d="M238,226 C270,226 270,180 298,172" stroke="var(--inside)" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+      <text x="246" y="208" font-size="11" fill="var(--inside)">approved JRFs →</text>
+      <path d="M300,186 C285,240 270,262 240,264" stroke="var(--inside)" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+      <text x="252" y="290" font-size="11" fill="var(--inside)">← ranked candidates</text>
+      <!-- SMTP relay -->
+      <rect x="300" y="232" width="230" height="52" rx="6" fill="var(--paper)" stroke="currentColor"/>
+      <text x="415" y="254" font-size="13" text-anchor="middle" font-weight="600" fill="currentColor">MIT SMTP relay</text>
+      <text x="415" y="272" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">mails to candidates & panel</text>
+      <line x1="415" y1="194" x2="415" y2="230" stroke="var(--inside)" stroke-width="1.5" marker-end="url(#a2)"/>
+      <!-- DMZ proxy (optional) -->
+      <rect x="300" y="340" width="230" height="64" rx="6" fill="var(--paper)" stroke="currentColor" stroke-dasharray="5 4"/>
+      <text x="415" y="364" font-size="13" text-anchor="middle" font-weight="600" fill="currentColor">DMZ reverse proxy (optional)</text>
+      <text x="415" y="383" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".75">publishes /webhooks only</text>
+      <path d="M380,338 C360,300 345,230 330,196" stroke="currentColor" stroke-width="1.3" stroke-dasharray="5 4" fill="none" marker-end="url(#a2)" opacity=".8"/>
+      <!-- firewall -->
+      <rect x="560" y="60" width="44" height="370" rx="6" fill="var(--paper)" stroke="currentColor" stroke-width="1.5"/>
+      <text x="582" y="245" font-size="12.5" text-anchor="middle" font-weight="600" fill="currentColor" transform="rotate(-90 582 245)">Firewall / proxy · allow-list</text>
+      <!-- internet services -->
+      <text x="650" y="42" font-size="13" font-weight="600" fill="var(--outside)">Internet</text>
+      <g font-size="12" fill="currentColor">
+        <rect x="650" y="62" width="250" height="48" rx="6" fill="var(--paper)" stroke="var(--outside)"/>
+        <text x="662" y="82" font-weight="600">Claude API</text><text x="662" y="99" class="mono" opacity=".75">api.anthropic.com</text>
+        <rect x="650" y="126" width="250" height="48" rx="6" fill="var(--paper)" stroke="var(--outside)"/>
+        <text x="662" y="146" font-weight="600">Zoho Recruit (India DC)</text><text x="662" y="163" opacity=".75">accounts.zoho.in · recruit.zoho.in</text>
+        <rect x="650" y="232" width="250" height="48" rx="6" fill="var(--paper)" stroke="var(--outside)"/>
+        <text x="662" y="252" font-weight="600">Candidates' mailboxes</text><text x="662" y="269" opacity=".75">gmail, outlook …</text>
+        <rect x="650" y="340" width="250" height="64" rx="6" fill="var(--paper)" stroke="currentColor" stroke-dasharray="5 4"/>
+        <text x="662" y="360" font-weight="600">Optional later</text><text x="662" y="377" opacity=".75">WhatsApp · Power Automate</text><text x="662" y="393" opacity=".75">· careers website</text>
+      </g>
+      <g stroke="var(--outside)" stroke-width="1.6" fill="none">
+        <path d="M532,90 L648,86" marker-end="url(#a2)"/>
+        <path d="M532,150 L648,150" marker-end="url(#a2)"/>
+        <path d="M532,258 L648,256" marker-end="url(#a2)"/>
+      </g>
+      <text x="620" y="80" font-size="11" text-anchor="end" fill="var(--outside)">HTTPS 443 out</text>
+      <text x="620" y="144" font-size="11" text-anchor="end" fill="var(--outside)">HTTPS 443 out</text>
+      <text x="620" y="250" font-size="11" text-anchor="end" fill="var(--outside)">mail out</text>
+      <path d="M648,372 L532,372" stroke="currentColor" stroke-width="1.3" stroke-dasharray="5 4" fill="none" marker-end="url(#a2)" opacity=".8"/>
+      <text x="620" y="364" font-size="11" text-anchor="end" fill="currentColor" opacity=".8">inbound, only if approved</text>
+    </svg>
+    <div class="legend"><span><i class="sw in"></i>inside the network</span><span><i class="sw out"></i>outbound through the firewall (the service desk questions)</span><span><i class="sw opt"></i>optional, only with security's approval</span></div>
+    <figcaption>Everyone and everything that holds candidate data stays inside MIT's network. The only traffic leaving is outbound: AI ranking calls, Zoho, and email through MIT's own relay. Nothing comes in from the internet unless MIT later publishes <code>/webhooks</code> through its DMZ.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>What the service desk needs to confirm</h2>
+  <p class="muted">The HOD's three questions, made specific enough to answer yes or no, plus the setup details MITRA will need.</p>
+  <div class="tbl"><table>
+    <tr><th>#</th><th>Question</th><th>What MITRA needs exactly</th><th>If the answer is no</th></tr>
+    <tr><td>1</td><td>Can the VMware VM reach the internet?</td>
+      <td>Outbound HTTPS (port 443) only, to an allow-list: <code>api.anthropic.com</code>, <code>accounts.zoho.in</code>, <code>recruit.zoho.in</code>. If traffic goes through a proxy, its address. For installation: <code>pypi.org</code> + <code>files.pythonhosted.org</code>, or we bring the packages offline.</td>
+      <td>MITRA can rank resumes with a local AI model on the VM (already built in, Ollama). It's slower, and needs more CPU/RAM or a GPU.</td></tr>
+    <tr><td>2</td><td>Can we set up SMTP for mails on the VM?</td>
+      <td>Relay host and port (25 or 587), whether it uses a login or allows the VM's IP, a sender address (for example a TA no-reply mailbox), permission to send to <b>external</b> addresses (candidates), and the attachment size limit (resumes, offer letters).</td>
+      <td>Emails stay "logged" in MITRA and HR sends them by hand. Every email is still drafted and tracked.</td></tr>
+    <tr><td>3</td><td>If internet is allowed: can it reach Zoho over HTTPS?</td>
+      <td>Outbound 443 to the Zoho India data centre (row 1). No inbound connection is needed: MITRA connects with a Zoho "Self Client" code, so no public callback address is required.</td>
+      <td>Candidates come in from the TA portal, the resume inbox folder or careers uploads instead of Zoho.</td></tr>
+    <tr><td>4</td><td>Can it reach the Claude API?</td>
+      <td>Outbound 443 to <code>api.anthropic.com</code>, with the API key kept in MITRA's settings. Resume text and the job description are sent for each ranking. Under Anthropic's commercial API terms, API data isn't used to train models; security may want to review data retention.</td>
+      <td>Local AI model on the VM (row 1).</td></tr>
+    <tr><td>5</td><td>VM and access</td>
+      <td>A Windows or Linux VM with about 2–4 vCPU, 8 GB RAM and 50 GB disk; an internal DNS name such as <code>mitra.mit.local</code>; an internal HTTPS certificate; nightly backup of the MITRA folder; and an Entra ID (Azure AD) app registration so users sign in with their MIT account.</td>
+      <td>—</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>How MITRA fits with the TA portal</h2>
+  <div class="grid2">
+    <div class="card"><h3>TA portal keeps</h3><ul>
+      <li>JRF raising and approvals (as today)</li>
+      <li>Employee and position master data</li>
+      <li>The final hiring record</li></ul></div>
+    <div class="card"><h3>MITRA adds</h3><ul>
+      <li>Sourcing: careers applications, Zoho, resume inbox</li>
+      <li>AI ranking of every resume against the JD</li>
+      <li>Outreach, panel review, interview scheduling, RFA and offer drafts</li></ul></div>
+  </div>
+  <h3>Integration, inside the network</h3>
+  <ol>
+    <li><b>TA portal → MITRA:</b> approved JRFs (title, JD, skills, budget, MPP code) every few minutes, through an API or a read-only database view.</li>
+    <li><b>MITRA → TA portal:</b> shortlisted candidates with the AI score, summary and resume, plus status updates.</li>
+  </ol>
+  <p class="muted">To design this, the TA portal team should share its technology (database, any API) and how it identifies a JRF and a candidate.</p>
+</section>
+
+<section>
+  <h2>What changes in MITRA before hosting</h2>
+  <div class="tbl"><table>
+    <tr><th>Change</th><th>Why</th><th>Status</th></tr>
+    <tr><td>Sign-in with MIT accounts (SSO)</td><td>Today an "Acting as" switcher picks the user; on a shared server every user must sign in.</td><td><span class="pill ask">to build</span></td></tr>
+    <tr><td>TA portal connector</td><td>Read approved JRFs, write back shortlisted candidates.</td><td><span class="pill ask">after the TA portal team's input</span></td></tr>
+    <tr><td>Proxy support</td><td>Route the outbound Claude / Zoho calls through MIT's proxy if there is one.</td><td><span class="pill ask">small change</span></td></tr>
+    <tr><td>Run as a Windows / Linux service</td><td>Starts with the VM, restarts on failure.</td><td><span class="pill ask">small change</span></td></tr>
+    <tr><td>Internal SMTP for all mail</td><td>Already supported (Settings → Email).</td><td><span class="pill go">ready</span></td></tr>
+    <tr><td>Local AI model (no internet)</td><td>Fallback if Claude isn't allowed.</td><td><span class="pill go">ready</span></td></tr>
+    <tr><td>ngrok tunnel</td><td>Not used on the MIT server.</td><td><span class="pill no">remove</span></td></tr>
+  </table></div>
+  <h3>Features that need the internet to call in</h3>
+  <p>WhatsApp, the Power Automate flows (Teams approvals, meetings, panel emails) and the public careers website all need to reach MITRA from outside. Inside MIT's network they stay switched off at first. Later, if security agrees, MIT's own DMZ reverse proxy can publish only the <code>/webhooks</code> paths, each protected by its own secret, never the pages.</p>
+</section>
+
+<section>
+  <h2>Suggested next steps</h2>
+  <ol>
+    <li>Send the five service desk questions above.</li>
+    <li>Meet the TA portal team about the JRF and candidate exchange.</li>
+    <li>Get a test VM, install MITRA there with internal SMTP and (if allowed) Claude and Zoho, and add sign-in.</li>
+    <li>Run a pilot with one real JRF next to the TA portal, then decide on WhatsApp and Power Automate through the DMZ.</li>
+  </ol>
+</section>
+</main>

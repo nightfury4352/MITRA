@@ -1,19 +1,24 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status %}
+{% from "_jrf_form.html" import jrf_status %}
 {% block title %}Requisitions{% endblock %}
 {% block content %}
 <div class="head">
   <div><h1>Requisitions & JRF</h1>
-  <div class="sub">HOD raises a requisition → HR converts it to a JRF (Onsite / MIT / Contract) → HR, Finance and CEO approve → a job opening is created.</div></div>
-  {% if user.role in ('HOD','HR','ADMIN') %}<a class="btn primary" href="/requisitions/new">+ New requisition</a>{% endif %}
+  <div class="sub">The HR team raises the JRF → HR head, Finance head and CEO approve it (they can view and edit it while approving) → a job opening is created.</div></div>
+  <div class="btns">
+    {% if rows %}<a class="btn" href="/requisitions/tracker.csv" title="All JRFs in the tracker sheet's column order (opens in Excel)">⬇ JRF tracker (Excel/CSV)</a>{% endif %}
+    {% if has_role(user, 'HR','ADMIN') %}<a class="btn primary" href="/requisitions/new">+ New requisition</a>{% endif %}
+  </div>
 </div>
 <div class="card">
 {% if rows %}
-<table><tr><th>#</th><th>Title</th><th>Department</th><th>Experience</th><th>Type</th><th>Raised by</th><th>Status</th><th>Created</th></tr>
+<table><tr><th>#</th><th>JRF No</th><th>Title</th><th>Department</th><th>Experience</th><th>Type</th><th>Raised by</th><th>Status</th><th>Created</th><th></th></tr>
 {% for r in rows %}
-<tr><td>{{ r.id }}</td><td><a href="/requisitions/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.department or '' }}</td>
-<td>{{ r|exp }}</td><td>{{ r.role_type or '-' }}</td><td>{{ r.hod_name or '' }}</td>
-<td>{{ status(r.status) }}</td><td class="small muted">{{ r.created_at }}</td></tr>
+<tr><td>{{ r.id }}</td><td class="small">{{ jf.jrf_no(r) }}</td><td><a href="/requisitions/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.department or '' }}</td>
+<td>{{ r|exp }}</td><td>{{ r.role_type or '-' }}{% if r.employment_type %}<div class="small muted">{{ r.employment_type }}</div>{% endif %}</td><td>{{ r.requestor or r.hod_name or '' }}</td>
+<td>{{ jrf_status(r.status, jf) }}</td><td class="small muted">{{ r.created_at }}</td>
+<td>{% if r.status in ('draft','submitted','jrf_pending','rejected') and has_role(user, 'HR','ADMIN') %}<form method="post" action="/requisitions/{{ r.id }}/delete" style="margin:0" onsubmit="return confirm('Delete JRF {{ jf.jrf_no(r) }}? This cannot be undone.')"><button class="btn sm bad" title="Delete this JRF">🗑</button></form>{% endif %}</td></tr>
 {% endfor %}</table>
 {% else %}<div class="empty">No requisitions yet.</div>{% endif %}
 </div>

@@ -3,11 +3,11 @@
 {% block title %}Jobs{% endblock %}
 {% block content %}
 <div class="head">
-  <div><h1>💼 Jobs & ranking</h1><div class="sub">Click a job to see its applicants ranked best-first.</div></div>
+  <div><h1>💼 Job posts</h1><div class="sub">Open a job post to see everyone who applied, best match first.</div></div>
   <div class="btns">
-    {% if zoho_ok and user.role in ('HR','RECRUITER','ADMIN') %}
+    {% if zoho_ok and has_role(user, 'HR','RECRUITER','ADMIN') %}
     <form method="post" action="/setup/zoho/sync-now"><button class="btn">⟳ Sync with Zoho</button></form>{% endif %}
-    {% if user.role in ('HR','RECRUITER','ADMIN') %}<a class="btn primary" href="/jobs/new">+ New job</a>{% endif %}
+    {% if has_role(user, 'HR','RECRUITER','ADMIN') %}<a class="btn primary" href="/jobs/new">+ New job</a>{% endif %}
   </div>
 </div>
 {% if rows %}

@@ -3,7 +3,7 @@
 {% block title %}MITRA Agent{% endblock %}
 {% block content %}
 {% set on = s.get('agent_enabled') == '1' %}
-{% set admin = user.role in ('HR','ADMIN') %}
+{% set admin = has_role(user, 'HR','ADMIN') %}
 <div class="head">
   <div><h1>🤖 MITRA Agent</h1>
     <div class="sub">Runs HR's recruitment flow automatically. Approvals always stay with HR, Finance and the CEO.</div></div>

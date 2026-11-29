@@ -18,7 +18,7 @@
     <td style="text-align:right;white-space:nowrap">
       {% if r.result == 'scheduled' %}
         {% if label == 'Needs feedback' %}<a class="btn sm primary" href="/applications/{{ r.aid }}#interviews">Add feedback</a>{% endif %}
-        {% if user.role in ('HR','RECRUITER','ADMIN') %}
+        {% if has_role(user, 'HR','RECRUITER','ADMIN') %}
         <details style="display:inline-block;position:relative"><summary class="btn sm">Reschedule</summary>
           <form method="post" action="/interviews/{{ r.id }}/reschedule" class="card" style="position:absolute;right:0;z-index:5;width:300px;text-align:left;margin-top:6px">
             <label class="f">New date</label><input type="date" name="date" required>

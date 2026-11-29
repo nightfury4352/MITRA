@@ -1,0 +1,92 @@
+{# Job description with an optional AI helper. First asks: write it myself, or create it with AI (Claude).
+   AI: a small box for a few lines → Claude writes the full JD into the textarea, ready to review and edit.
+   Uses the other fields of the same form (title, skills, experience…) as context. #}
+{% macro jd_field(value, label='Job description', required=False, height=280) %}
+<div class="jdh" data-has="{{ 1 if value else 0 }}">
+  <label class="f">{{ label }}{% if required %} *{% endif %}</label>
+  <div class="jdh-choice" {% if value %}hidden{% endif %}>
+    <p class="small muted" style="margin:0 0 8px">How do you want to create the job description?</p>
+    <div class="btns">
+      <button type="button" class="btn" data-jdh="manual">✍️ Write it myself</button>
+      <button type="button" class="btn primary" data-jdh="ai">✨ Create with AI</button>
+    </div>
+  </div>
+  <div class="jdh-ai card" hidden style="margin:10px 0;padding:14px;background:var(--soft, #f4f7ff)">
+    <label class="f" style="margin-top:0">Describe the role in a few lines</label>
+    <textarea name="jd_brief" style="min-height:90px" placeholder="e.g. Oracle Fusion SCM consultant for a Mobily onsite project in Riyadh. Leads Procurement and Inventory modules, client-facing, 6-10 years, go-live experience needed."></textarea>
+    <div class="btns" style="margin-top:10px;align-items:center">
+      <button type="button" class="btn primary" data-jdh="go">✨ Create job description with Claude</button>
+      <button type="button" class="btn" data-jdh="manual">Write it myself instead</button>
+      <span class="small muted jdh-msg" role="status"></span>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">Claude also uses the title, skills, experience and location filled in above, and fills the mandatory and nice-to-have skills from the JD it writes. You can edit everything before saving.</p>
+  </div>
+  <div class="jdh-text" {% if not value %}hidden{% endif %}>
+    <textarea name="jd_text" style="min-height:{{ height }}px">{{ value or '' }}</textarea>
+    <div class="small" style="margin-top:6px"><a href="#" data-jdh="again">✨ Create again with AI</a> <span class="muted jdh-note" role="status"></span></div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro jd_script() %}
+<script>
+(function () {
+  document.querySelectorAll('.jdh').forEach(function (box) {
+    var choice = box.querySelector('.jdh-choice'), ai = box.querySelector('.jdh-ai'),
+        text = box.querySelector('.jdh-text'), msg = box.querySelector('.jdh-msg'),
+        jd = box.querySelector('textarea[name=jd_text]'), brief = box.querySelector('textarea[name=jd_brief]');
+    function show(which) {
+      choice.hidden = which !== 'choice'; ai.hidden = which !== 'ai';
+      text.hidden = !(which === 'manual' || which === 'done');
+      if (which === 'ai') brief.focus(); if (which === 'manual') jd.focus();
+    }
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-jdh]'); if (!b) return; e.preventDefault();
+      var act = b.getAttribute('data-jdh');
+      if (act === 'manual') return show('manual');
+      if (act === 'ai' || act === 'again') return show('ai');
+      if (act !== 'go') return;
+      var form = box.closest('form'), data = new FormData(form);
+      if ((brief.value || '').trim().length < 15) { msg.textContent = 'Write a sentence or two about the role first.'; return; }
+      b.disabled = true; msg.textContent = 'Claude is writing the job description… (about 10–30 seconds)';
+      fetch('/jd/ai', { method: 'POST', body: data }).then(function (r) { return r.json(); }).then(function (res) {
+        b.disabled = false;
+        if (res.error) { msg.textContent = '⚠ ' + res.error; return; }
+        if (jd.value.trim() && !confirm('Replace the job description that is already there?')) { msg.textContent = ''; return; }
+        jd.value = res.jd; msg.textContent = ''; show('done');
+        // the skills Claude listed go into the form's skill fields too (they are fully editable)
+        var filled = [];
+        [['must_have_skills', 'Mandatory skills'], ['nice_to_have_skills', 'Nice-to-have skills']].forEach(function (p) {
+          var el = form.querySelector('[name=' + p[0] + ']');
+          if (el && res[p[0]]) { el.value = res[p[0]]; filled.push(p[1]);
+            el.style.transition = 'background .6s'; el.style.background = '#e6f6ff';
+            setTimeout(function () { el.style.background = ''; }, 1600); }
+        });
+        // owner (29 Nov 2026): the other fields Claude worked out go into the form too — only fields still empty
+        // (or at their starting value), so nothing HR typed is overwritten
+        var labels = {title: 'title', department: 'department', location: 'location', min_exp: 'experience',
+                      employment_type: 'employment type', role: 'role', team: 'team', niche: 'niche',
+                      headcount: 'headcount', justification: 'justification'};
+        var mn = form.querySelector('[name=min_exp]'), mx = form.querySelector('[name=max_exp]');
+        var expUntouched = mn && mx && +mn.value === 0 && (+mx.value === 5 || +mx.value === 0);   // the form's starting values
+        Object.keys(res.fields || {}).forEach(function (k) {
+          var el = form.querySelector('[name=' + k + ']'), v = res.fields[k];
+          if (!el || v === null || v === undefined || v === '') return;
+          var cur = (el.value || '').trim();
+          var empty = (k === 'min_exp' || k === 'max_exp') ? expUntouched
+                      : (!cur || (k === 'location' && cur.toLowerCase() === 'bangalore') || (k === 'headcount' && +cur <= 1));
+          if (!empty) return;
+          if (el.tagName === 'SELECT' && ![].some.call(el.options, function (o) { return o.value === String(v); })) return;
+          el.value = v;
+          if (labels[k] && filled.indexOf(labels[k]) < 0) filled.push(labels[k]);
+          el.style.transition = 'background .6s'; el.style.background = '#e6f6ff';
+          setTimeout(function () { el.style.background = ''; }, 1600);
+        });
+        var note = box.querySelector('.jdh-note');
+        if (note) note.textContent = filled.length ? '✓ Filled from the AI job description: ' + filled.join(', ') + ' — check them above.' : '';
+      }).catch(function () { b.disabled = false; msg.textContent = '⚠ Could not reach MITRA. Try again.'; });
+    });
+  });
+})();
+</script>
+{% endmacro %}

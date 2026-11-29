@@ -33,7 +33,7 @@
     <span class="small">{{ r.status|replace('waiting','waiting…') }}</span>
     {% if r.decided_by %}<div class="small muted">{{ r.decided_by }}<br>{{ r.decided_at }}</div>{% endif %}
     {% if r.comments %}<div class="small">“{{ r.comments }}”</div>{% endif %}
-    {% if r.status == 'pending' and (user.role == r.approver_role or user.role == 'ADMIN') %}
+    {% if r.status == 'pending' and (r.approver_role in (user.acting_roles if user.acting_roles is defined else [user.role]) or user.role == 'ADMIN' or (r.entity_type == 'job_post' and has_role(user, 'HR', 'RECRUITER'))) %}
     <form method="post" action="/approvals/{{ r.id }}/decide" style="margin-top:6px">
       <input type="text" name="comments" placeholder="Comments (optional)" style="margin-bottom:6px">
       <div class="btns"><button class="btn good sm" name="decision" value="approve">Approve</button>

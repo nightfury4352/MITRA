@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Vendor sign-in · {{ company }}</title>
+{% include "_vendor_style.html" %}
+<style>
+  body{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(800px 420px at 85% -10%,rgba(242,181,68,.25),transparent 60%),linear-gradient(160deg,var(--deep),var(--deep2))}
+  .box{width:100%;max-width:400px;background:#fff;border-radius:20px;padding:32px 28px;box-shadow:0 30px 70px rgba(0,0,0,.3)}
+  .box .brand{color:var(--ink);margin-bottom:20px} .box .brand small{color:var(--muted)}
+  h1{margin:0 0 4px;font-size:24px} p{margin:0 0 16px;color:var(--muted)}
+  label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+  input{width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;font:inherit}
+  input:focus{outline:0;border-color:var(--teal);box-shadow:0 0 0 4px rgba(31,181,154,.15)}
+  .box .btn{width:100%;margin-top:20px;padding:13px;font-size:15px}
+  .box .err{background:#fdecea;color:var(--bad);border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600}
+</style></head>
+<body>
+  <form class="box" method="post" action="/vendor/login">
+    <div class="brand"><span class="mark">M</span><span>{{ company }}<small>Vendor partner portal</small></span></div>
+    <h1>Partner sign-in</h1>
+    <p>Use the user name and password {{ company }} gave your agency.</p>
+    {% if err %}<div class="err">{{ err }}</div>{% endif %}
+    <label for="u">User name</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required autofocus>
+    <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button class="btn">Sign in</button>
+  </form>
+</body></html>

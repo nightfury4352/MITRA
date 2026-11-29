@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Candidate portal · {{ company }}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+  :root{--navy:#0b1f45;--cyan:#16c1e8;--blue:#1f6fff;--ink:#14233c;--muted:#5b6b82;--line:#e1e8f2}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;font-family:Inter,system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink);display:grid;place-items:center;padding:20px;
+       background:radial-gradient(800px 420px at 85% -10%,rgba(22,193,232,.35),transparent 60%),linear-gradient(160deg,#0b1f45,#13305f)}
+  .card{width:100%;max-width:410px;background:#fff;border-radius:22px;padding:34px 30px;box-shadow:0 30px 70px rgba(0,0,0,.3)}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:22px}
+  .mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;background:linear-gradient(135deg,var(--cyan),var(--blue))}
+  .brand small{display:block;color:var(--muted);font-weight:500;font-size:12px}
+  h1{font-size:24px;margin:0 0 6px} p{margin:0 0 18px;color:var(--muted)}
+  label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+  input{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;font:inherit;font-size:15px}
+  input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(31,111,255,.12)}
+  button{width:100%;margin-top:22px;padding:14px;border:0;border-radius:12px;color:#fff;font:700 16px Inter,sans-serif;cursor:pointer;background:linear-gradient(135deg,var(--blue),var(--cyan))}
+  .err{background:#fdecea;color:#c62828;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600}
+  .note{margin-top:16px;font-size:13px;color:var(--muted);text-align:center}
+</style>
+</head>
+<body>
+  <form class="card" method="post" action="/portal/login">
+    <div class="brand"><span class="mark">M</span><span>{{ company }}<small>Candidate portal</small></span></div>
+    <h1>Your application</h1>
+    <p>Sign in with the user name and password we sent you on WhatsApp or email.</p>
+    {% if err %}<div class="err">{{ err }}</div>{% endif %}
+    <label for="u">User name</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required autofocus>
+    <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button>Sign in</button>
+    <div class="note">Trouble signing in? Reply to our email or WhatsApp message.</div>
+  </form>
+</body>
+</html>

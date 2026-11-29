@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Weekly report{% endblock %}
+{% block content %}
+<h1>Weekly leadership report</h1>
+{% include "_insights_tabs.html" %}
+<p class="muted small">{{ rep.period_from }} → {{ rep.period_to }}. The emailed version has counts and role titles only — no candidate data and no salaries.</p>
+<div class="kpis">
+  <a class="kpi" href="/pipeline"><div class="lab">Open roles <span>🧭</span></div><div class="val">{{ rep.open_roles }}</div><div class="delta">{{ rep.positions_open }} position(s) to fill</div></a>
+  <a class="kpi" href="/approvals"><div class="lab">Approvals waiting <span>✅</span></div><div class="val">{{ rep.pending_approvals }}</div><div class="delta">{{ rep.jrf_pending }} JRF(s) in approval</div></a>
+  <a class="kpi" href="/offers"><div class="lab">Offers this week <span>🎉</span></div><div class="val">{{ rep.offers_released }}</div><div class="delta">{{ rep.hires }} accepted · {{ rep.joined }} joined</div></a>
+  <a class="kpi" href="/reports/time-to-hire"><div class="lab">Avg time to hire <span>⏱</span></div><div class="val">{{ rep.avg_time_to_hire if rep.avg_time_to_hire is not none else '–' }}</div><div class="delta">days, JRF → offer</div></a>
+</div>
+<div class="grid">
+<div class="card"><h2>This week</h2><table>
+  <tr><td>New JRFs</td><td>{{ rep.new_jrfs }}</td></tr><tr><td>Jobs live</td><td>{{ rep.jobs_live }}</td></tr>
+  <tr><td>New applicants</td><td>{{ rep.applicants }}</td></tr><tr><td>Interviews held</td><td>{{ rep.interviews }}</td></tr>
+  <tr><td>AI spend</td><td>${{ '%.2f'|format(rep.ai_spend_usd) }}</td></tr>
+  {% if rep.slowest_stage %}<tr><td>Slowest stage</td><td>{{ rep.slowest_stage.label }} ({{ rep.slowest_stage.avg_days }} d)</td></tr>{% endif %}
+</table></div>
+<div class="card"><h2>⏰ Open too long</h2>
+{% if rep.sla %}<table>{% for s in rep.sla %}<tr><td>{{ s.jrf_no }} {{ s.title }}</td><td>{{ '%.0f'|format(s.days_open) }} d</td><td>{{ s.phase_label }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">Nothing over the SLA.</div>{% endif %}</div>
+</div>
+<div class="card"><h2>Top blockers</h2>
+{% if rep.blockers %}<table>{% for s in rep.blockers %}<tr><td>{{ s.title }}</td><td>{{ s.blocker }}</td><td class="small muted">since {{ s.since[:10] }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">No blockers.</div>{% endif %}</div>
+
+<div class="card"><h2>Email</h2>
+  <p class="small">Goes to: <b>{{ recipients|join(', ') or 'nobody yet' }}</b>{% if not s.report_weekly_to %} <span class="muted">(the HR head, Finance head and CEO from Settings → Users → Approvers)</span>{% endif %}.
+  Sent through the normal email channel — the "MITRA emails" Power Automate flow when the outbox is on.</p>
+  <details><summary class="small">Preview the email text</summary><pre style="white-space:pre-wrap">{{ text }}</pre></details>
+  <form method="post" action="/reports/send" onsubmit="return confirm('Send this report now?')"><button class="btn primary">Send now</button></form>
+</div>
+
+<form class="card" method="post" action="/reports/settings" id="settings">
+  <h2>Settings {% if not is_admin %}<span class="small muted">(Admin only)</span>{% endif %}</h2>
+  <p class="small muted">Every automatic part is OFF until you switch it on.</p>
+  <div class="row">
+    <div><label>Monday report by email</label><select name="report_weekly_on"><option value="0">OFF</option><option value="1" {% if s.report_weekly_on == '1' %}selected{% endif %}>ON</option></select></div>
+    <div><label>Day</label><select name="report_weekly_day">{% for d in weekdays %}<option value="{{ loop.index0 }}" {% if s.report_weekly_day|string == loop.index0|string %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></div>
+    <div><label>From hour (0–23)</label><input name="report_weekly_hour" type="number" min="0" max="23" value="{{ s.report_weekly_hour }}"></div>
+  </div>
+  <label>Send to (comma-separated; blank = the three approver heads)</label><input name="report_weekly_to" value="{{ s.report_weekly_to }}">
+  <div class="row">
+    <div><label>SLA alerts (escalate roles open too long)</label><select name="sla_alerts_on"><option value="0">OFF</option><option value="1" {% if s.sla_alerts_on == '1' %}selected{% endif %}>ON</option></select></div>
+    <div><label>Thresholds in days</label><input name="sla_days" value="{{ s.sla_days }}"><div class="small muted">1st → HR head · 2nd → + Finance head · 3rd → + CEO; once per threshold</div></div>
+  </div>
+  <div class="row">
+    <div><label>Quality-of-hire reminders (90 days / 6 months)</label><select name="qoh_reminders_on"><option value="0">OFF</option><option value="1" {% if s.qoh_reminders_on == '1' %}selected{% endif %}>ON</option></select></div>
+    <div><label>Silver medalists: add matches when a job goes live</label><select name="silver_auto_add"><option value="0">OFF</option><option value="1" {% if s.silver_auto_add == '1' %}selected{% endif %}>ON (adds them as applicants, sends nothing)</option></select></div>
+    <div><label>Must-have skills to match</label><input name="silver_min_match" type="number" min="0" value="{{ s.silver_min_match }}"></div>
+  </div>
+  <div class="row">
+    <div><label>Optional flow URL: weekly report (HTTP trigger)</label><input name="flow_url_report_weekly" value="{{ s.flow_url_report_weekly }}" placeholder="https://… (Power Automate / Copilot Studio agent flow)"></div>
+    <div><label>Optional flow URL: SLA alert (HTTP trigger)</label><input name="flow_url_sla_breached" value="{{ s.flow_url_sla_breached }}" placeholder="https://…"></div>
+  </div>
+  {% if is_admin %}<button class="btn primary">Save</button>{% endif %}
+  {% if sla_preview %}<p class="small" style="margin-top:12px">If SLA alerts were ON now they would send {{ sla_preview|length }} alert(s):
+    {% for a in sla_preview %}{{ a.title }} ({{ a.threshold }}+ d → {{ a.to|join(', ') or 'nobody set' }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+</form>
+{% endblock %}

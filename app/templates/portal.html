@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My application · {{ v.company }}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+  :root{--navy:#0b1f45;--cyan:#16c1e8;--blue:#1f6fff;--ink:#14233c;--muted:#5b6b82;--line:#e3e9f2;--ok:#12925a;--warn:#c77700;--bad:#c62828}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink);background:#f4f7fb}
+  .top{background:linear-gradient(160deg,#0b1f45,#13305f);color:#fff}
+  .wrap{max-width:860px;margin:0 auto;padding:0 16px}
+  .nav{display:flex;justify-content:space-between;align-items:center;height:62px}
+  .brand{display:flex;gap:10px;align-items:center;font-weight:700}
+  .mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:800;background:linear-gradient(135deg,var(--cyan),var(--blue))}
+  .nav a{color:#cfe0ff;font-size:14px}
+  .hero{padding:26px 0 34px}
+  .hero h1{margin:0 0 4px;font-size:clamp(22px,4vw,30px)} .hero p{margin:0;color:#cfe0ff}
+  .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;margin:18px 0;box-shadow:0 4px 18px rgba(11,31,69,.05)}
+  .card h2{font-size:18px;margin:0 0 14px}
+  .steps{display:flex;gap:0;flex-wrap:wrap}
+  .step{flex:1;min-width:96px;text-align:center;position:relative;padding-top:6px}
+  .step:before{content:"";position:absolute;top:21px;left:-50%;width:100%;height:3px;background:var(--line);z-index:0}
+  .step:first-child:before{display:none}
+  .dot{position:relative;z-index:1;width:32px;height:32px;margin:0 auto 6px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:#eef2f8;color:var(--muted);border:2px solid var(--line)}
+  .step.done .dot{background:var(--ok);border-color:var(--ok);color:#fff} .step.done:before{background:var(--ok)}
+  .step.now .dot{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 0 0 6px rgba(31,111,255,.15)} .step.now:before{background:var(--ok)}
+  .step span{font-size:12.5px;color:var(--muted)} .step.now span{color:var(--ink);font-weight:700}
+  .doc{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+  .doc:first-of-type{border-top:0}
+  .badge{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+  .b-requested{background:#fff2dc;color:var(--warn)} .b-received{background:#e8f0ff;color:var(--blue)}
+  .b-verified{background:#e3f6ec;color:var(--ok)} .b-rejected{background:#fdecea;color:var(--bad)} .b-waived{background:#eef2f8;color:var(--muted)}
+  .up{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .up input[type=file]{font-size:13px;max-width:230px}
+  .btn{border:0;border-radius:999px;padding:9px 16px;font:600 14px Inter,sans-serif;color:#fff;background:linear-gradient(135deg,var(--blue),#3f8cff);cursor:pointer}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  .flash{border-radius:12px;padding:12px 14px;margin-top:16px;font-weight:600}
+  .ok{background:#e3f6ec;color:var(--ok)} .err{background:#fdecea;color:var(--bad)}
+  @media (max-width:560px){.step span{font-size:11px}.step{min-width:44px}}
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap nav"><div class="brand"><span class="mark">M</span>{{ v.company }} · Candidate portal</div><a href="/portal/logout">Sign out</a></div>
+    <div class="wrap hero"><h1>Hi {{ v.first }} 👋</h1><p>{{ v.job_title }}{% if v.location %} · {{ v.location }}{% endif %} · applied {{ v.applied_at }}</p></div>
+  </header>
+  <main class="wrap">
+    {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+    {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+    <section class="card">
+      <h2>Where your application is</h2>
+      <div class="steps">{% for s in v.steps %}<div class="step {{ s.state }}"><div class="dot">{{ '✓' if s.state == 'done' else loop.index }}</div><span>{{ s.label }}</span></div>{% endfor %}</div>
+      <p class="small muted" style="margin:16px 0 0">Current step: <b style="color:#14233c">{{ v.stage_label }}</b>. We'll also keep you posted on WhatsApp and email.</p>
+    </section>
+    {% if v.interviews %}<section class="card"><h2>Your interviews</h2>
+      {% for i in v.interviews %}<div class="doc"><div><b>Round {{ i.round }}</b> · {{ (i.scheduled_at or '')[:16] }} · {{ i.duration_min or 45 }} min · {{ i.mode or 'online' }}</div>
+        {% if i.meeting_link %}<a class="btn" href="{{ i.meeting_link }}" target="_blank" rel="noopener">Join meeting</a>{% endif %}</div>{% endfor %}
+    </section>{% endif %}
+    <section class="card" id="docs">
+      <h2>Your documents</h2>
+      {% if v.docs %}
+        <p class="small muted" style="margin-top:-6px">PDF, JPG, PNG, DOC(X) or TXT · up to 8 MB each. HR checks each file after you upload it.</p>
+        {% for d in v.docs %}<div class="doc">
+          <div><b>{{ d.name }}</b> <span class="badge b-{{ d.status }}">{{ {'requested':'Needed','received':'Uploaded – being checked','verified':'Verified','rejected':'Please upload again','waived':'Not needed'}[d.status] or d.status }}</span>
+            {% if d.file %}<div class="small muted">{{ d.file }}{% if d.uploaded_at %} · {{ d.uploaded_at[:16] }}{% endif %}</div>{% endif %}
+            {% if d.note %}<div class="small" style="color:#c62828">{{ d.note }}</div>{% endif %}</div>
+          {% if d.can_upload %}<form class="up" method="post" action="/portal/documents/{{ d.id }}" enctype="multipart/form-data">
+            <input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.txt"><button class="btn">{{ 'Replace' if d.status == 'received' else 'Upload' }}</button></form>{% endif %}
+        </div>{% endfor %}
+      {% else %}<p class="muted" style="margin:0">No documents are needed yet. We'll tell you when it's time.</p>{% endif %}
+    </section>
+    <p class="small muted" style="text-align:center;margin:24px 0 40px">This page is only for you. Access closes automatically when your application is complete.</p>
+  </main>
+</body>
+</html>

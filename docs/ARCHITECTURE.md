@@ -15,7 +15,6 @@ offers). **Microsoft Copilot Studio / Power Automate** flows handle LinkedIn pos
 ```
  Zoho Recruit ──(poll every 2 min / webhook)──┐
  Manual upload / folder import ───────────────┤
- "Find online" (Claude web search) ───────────┤
                                               ▼
                      ┌───────────── MITRA (one Python process) ─────────────┐
  Browser ──HTTP────► │ FastAPI routes ─ Jinja pages                              │
@@ -47,12 +46,11 @@ offers). **Microsoft Copilot Studio / Power Automate** flows handle LinkedIn pos
 | `workflow.py` | Candidate stages and the generic multi-level approval engine |
 | `engage.py` | Candidate tracker, email templates, notes, timeline, interview scheduling with calendar invites, dashboard numbers |
 | `mailer.py` | Sends email by SMTP, through a Power Automate / Copilot flow, or "log only" |
-| `sourcing.py` | "Find candidates online": Claude web search → structured leads, or (setting `search_engine=ollama`) Ollama web search API (job title/skills/location only) → the selected AI engine picks leads by result number (no invented URLs) |
 | `flows.py` | Outbound event webhooks to Copilot Studio / Power Automate; inbound call log |
 | `whatsapp.py` | WhatsApp chat bot: provider interface (Meta Cloud API), signed webhook, conversation state, bot replies, slot booking, document chasing |
 
-**Threads inside the one process:** the web server; a **ranking pool** (default 4 workers); a **Zoho poller**; one
-thread per **online search**; short-lived threads for **outbound webhooks**.
+**Threads inside the one process:** the web server; a **ranking pool** (default 4 workers); a **Zoho poller**;
+short-lived threads for **outbound webhooks**.
 
 ---
 
@@ -82,7 +80,7 @@ thread per **online search**; short-lived threads for **outbound webhooks**.
 
 | Trigger | Ranks automatically? |
 |---|---|
-| New applicant arrives (Zoho poll, Zoho webhook, upload, folder import, "Add to job" from online search) | **Yes, if auto-ranking is ON** and a key is saved |
+| New applicant arrives (Zoho poll, Zoho webhook, upload, folder import) | **Yes, if auto-ranking is ON** and a key is saved |
 | App starts | Re-queues anything `pending`, `queued` or `running` (interrupted work) — **only if auto-ranking is ON** |
 | Claude key saved or changed | Ranks everything waiting (and rows that failed for lack of a key) — only if auto-ranking is ON |
 | Auto-ranking switched ON | Ranks everything waiting |
@@ -131,8 +129,6 @@ All Claude traffic goes through `claude_usage.create()`. Nothing else creates an
 | JD drafting | "Draft JD with AI" on a requisition | Ranking model |
 | LinkedIn post drafting | "Draft with AI" on a job | Ranking model |
 | Outreach email | "AI-personalised outreach" / tracker "Outreach" | Ranking model |
-| Online search (web) | "Search online" on a job | Search model (default **Sonnet 5.5**, needs the web-search tool) |
-| Online search (extract) | Same search, second step | Ranking model |
 | Key test | "Save & test" in Settings | Ranking model |
 
 **How each call is protected and recorded:**
@@ -148,6 +144,8 @@ All Claude traffic goes through `claude_usage.create()`. Nothing else creates an
 Dashboard: **Settings → Claude AI** (totals, per day, per feature, per key, per model, every call, CSV export, budget bar).
 
 ---
+
+"Find candidates online" was removed on 2026-11-25 (owner's request).
 
 ## 6. Zoho Recruit integration
 
@@ -172,7 +170,12 @@ Stages: New → Ranked → Shortlisted → Contacted → Responded → HR approv
 candidate is "selected"; a checklist (`document_checklist` setting) is created in `candidate_documents`, the candidate is
 emailed the list (template `document_request`, reminders `document_reminder`), uploads go to `uploads\documents` and get
 an automatic pre-check (type, size, candidate's name in the text). **Only HR can mark a document verified.** The RFA can
-only be raised from this stage once every document is verified or waived. Requisitions carry an **MPP code** (required
+only be raised from this stage once every document is verified or waived. **RFA draft** (`rfa_draft_after_round2`,
+OFF by default, switch on `/agent`): when interview round 2 is recorded as passed (portal or Copilot API, plus an agent
+catch-up step), `documents.draft_rfa()` creates the `rfas` row with status `draft` — proposed CTC = expected CTC,
+designation = job title, joining = today + notice period, justification composed by code (candidate, JRF/MPP/budget,
+current/expected CTC, notice, every passed round's rating + feedback, AI score). No approval chain starts and the stage
+doesn't move; "Raise RFA" is prefilled from the draft and `raise_rfa()` turns the same row into `pending`. Requisitions carry an **MPP code** (required
 to raise the JRF) and the HOD's original email.
 
 **MITRA Agent** (`app/agent.py`): background loop, **off by default** (`agent_enabled`). Each run: submitted requisition →
@@ -296,13 +299,11 @@ Ordered by severity. **Fix the first four before anyone except you uses the app 
 13. **Zoho polling re-lists every job's candidates** each cycle, which uses API quota as volume grows. There's no "modified since" filter.
 14. **Real-time needs a public URL** for webhooks; otherwise there's up to a 2-minute delay.
 15. **Duplicates:** the same person from Zoho and from an upload becomes two candidates (no email/phone merge).
-16. **Online search** can return wrong or out-of-date people and links ("Check link" badge). Site terms (e.g. LinkedIn) restrict automated use, so treat results as leads only.
 
 ### Reliability and operations
 17. **One process, one SQLite file.** Running two copies (e.g. two laptops on the same OneDrive folder) can corrupt data or create conflict copies.
 18. **Worker count** is read once; changing "parallel workers" needs a restart.
 19. **No automatic backups.** Deleting or corrupting `mitra.db` loses everything since the last zip.
-20. **Online searches in progress are lost on restart** (marked "interrupted").
 
 ### Email and calendar
 21. **Calendar invites have no time zone** (floating local time). Correct for India-only use, wrong for candidates abroad.
@@ -339,3 +340,15 @@ Ordered by severity. **Fix the first four before anyone except you uses the app 
 6. Signed webhooks, per-flow keys, and the Zoho secret in a header.
 7. Automatic daily backup of `mitra.db`.
 8. Hosting on Azure (App Service + managed database), which also unlocks the Copilot integration.
+
+## Insights for leadership (`app/insights.py`, 2026-11-27)
+Read-only views computed from existing tables (no new data flows in): `/pipeline` (phase, blocker, since, ETA, SLA,
+budget vs actual for `see_ctc` users), `/reports` (weekly leadership report), `/reports/time-to-hire` (from
+`activity_log` `stage_changed` rows and `approvals` decided_at), `/reports/quality` (`quality_reviews`),
+`/jobs/{id}/silver` (silver medalists). New tables: `sla_alerts` (one row per requisition × threshold, so each alert is
+sent once) and `quality_reviews`. Background thread every 15 min runs the weekly report (if due), SLA alerts and
+quality reminders — each only when its switch is 1 (all default 0). Outgoing mail uses the normal channel
+(Power Automate outbox → "MITRA emails" flow); report and SLA emails contain counts and role titles only.
+Known limits: ETA uses fixed typical days per phase (`ETA_DAYS`), not learned history; silver-medalist matching is a
+plain skill-substring match on the resume text; time-to-hire per stage only covers moves made through
+`workflow.move_stage` (older imports have no history).

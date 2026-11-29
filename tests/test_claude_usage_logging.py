@@ -3,7 +3,7 @@ import os, sys, json, time, types
 sys.path.insert(0, os.getcwd())
 import httpx, anthropic
 from fastapi.testclient import TestClient
-from app import db, claude_usage, ranking, sourcing, zoho
+from app import db, claude_usage, ranking, zoho
 zoho.start_poller = lambda: None
 from app.main import app
 
@@ -75,19 +75,6 @@ with TestClient(app) as c:
     c.post("/settings/test/claude", data={"_anchor": "?tab=ai"})
     script[:] = [resp('{"subject":"s","body":"b"}')]; ranking.draft_outreach(aid, "Sneha")
     script[:] = [resp('{"post":"p"}')]; ranking.draft_linkedin_post(db.one("SELECT * FROM jobs WHERE id=?", (jid,)))
-
-    # 5) online search: pause_turn + continue + extraction = 3 rows
-    search_resp1 = NS(content=[NS(type="web_search_tool_result", content=[NS(url="https://github.com/a", title="a")])],
-                      stop_reason="pause_turn", model="claude-opus-5-5", usage=usage(i=5000, o=300, s=3), _request_id="r1")
-    search_resp2 = NS(content=[NS(type="text", text="A - https://github.com/a")], stop_reason="end_turn", model="claude-opus-5-5",
-                      usage=usage(i=6000, o=500, s=2), _request_id="r2")
-    script[:] = [search_resp1, search_resp2, resp('{"leads":[]}')]
-    sid = sourcing.start_search(jid, "", 10, "test")
-    for _ in range(100):
-        if db.one("SELECT status FROM source_searches WHERE id=?", (sid,))["status"] != "running": break
-        time.sleep(0.05)
-    s_rows = db.query("SELECT purpose, web_searches, job_id FROM api_calls WHERE purpose IN ('online_search','search_extract')")
-    print("search rows:", s_rows); assert len(s_rows) == 3 and sum(x["web_searches"] for x in s_rows) == 5 and all(x["job_id"] == jid for x in s_rows)
 
     # 6) interrupted: an in_flight row left by a crash gets flagged on startup
     db.insert("api_calls", {"purpose": "ranking", "status": "in_flight", "key_hint": "…ABCD"})

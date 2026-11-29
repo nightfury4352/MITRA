@@ -209,12 +209,6 @@ CREATE TABLE IF NOT EXISTS settings (
 DEFAULT_SETTINGS = {
     "anthropic_api_key": "",
     "claude_model": "claude-haiku-5-5",          # cheapest by default; switch in Settings → Claude AI
-    "claude_search_model": "claude-sonnet-5-5",  # online search needs a web-search-capable model
-    # "Find candidates online": "claude" (Claude + its web search) or "ollama" (Ollama web search API +
-    # the selected AI engine reads the results). The Ollama key comes from ollama.com/settings/keys.
-    "search_engine": "claude",
-    "ollama_api_key": "",
-    "ollama_search_url": "https://ollama.com/api/web_search",
     "ranking_effort": "medium",
     "claude_monthly_budget": "0",
     "ranking_workers": "4",
@@ -237,6 +231,7 @@ DEFAULT_SETTINGS = {
     "agent_auto_post": "1",
     "agent_auto_documents": "1",
     "agent_auto_rfa": "1",
+    "rfa_draft_after_round2": "0",          # draft the RFA (no approvals) once interview round 2 is passed
     "agent_auto_offer": "1",
     "agent_reminders": "1",
     "agent_reminder_hours": "24",
@@ -253,6 +248,15 @@ DEFAULT_SETTINGS = {
     "copilot_allow_approvals": "0",
     # email the people holding the pending approval level, with the candidate / JRF details — OFF by default
     "approval_email_notify": "0",
+    # Approvals through Power Automate STANDARD connectors (RSS feed + decision link, app/approval_bridge.py). OFF.
+    "approval_feed_on": "0",
+    "pa_outbox_on": "0", "pa_timezone": "India Standard Time",   # emails + Teams interviews via Power Automate (OFF)
+    "approval_feed_token": "", "approval_feed_candidate_details": "0",
+    # careers website (Vercel) → MITRA, and what happens to its applicants — all OFF by default
+    "careers_on": "0", "careers_token": "", "careers_site_url": "", "careers_ack_email": "0",
+    "careers_whatsapp": "0", "careers_hr_review": "0",
+    # offer letter link (WhatsApp + email); whatsapp_template_offer = optional approved Meta template (3 variables)
+    "offer_auto_send": "0", "whatsapp_template_offer": "",
     "inbox_enabled": "0",
     "inbox_folder": "",
     "inbox_interval_seconds": "60",
@@ -319,6 +323,43 @@ DEFAULT_SETTINGS = {
     "smtp_user": "",
     "smtp_password": "",
     "smtp_from": "",
+    # Insights for leadership (app/insights.py) — every automatic part OFF by default
+    "report_weekly_on": "0",          # Monday leadership report by email
+    "report_weekly_to": "",           # comma-separated emails; blank = HR head + Finance head + CEO
+    "report_weekly_day": "0",         # 0 = Monday … 6 = Sunday
+    "report_weekly_hour": "9",
+    "report_weekly_last": "",         # ISO week already sent (e.g. 2026-W48)
+    "sla_alerts_on": "0",             # escalate roles open too long
+    "sla_days": "30,45,60",
+    "qoh_reminders_on": "0",          # quality-of-hire review reminders at 90 days / 6 months
+    "silver_auto_add": "0",           # add matching silver medalists to a job when it goes live (no messages)
+    "silver_min_match": "2",          # must-have skills a silver medalist must match
+    "flow_url_report_weekly": "",     # optional Power Automate / Copilot HTTP trigger for the weekly report
+    "flow_url_sla_breached": "",      # optional HTTP trigger for SLA escalations
+    # Email via Copilot Studio agent flow (HTTP trigger → Outlook "Send an email (V2)") — OFF by default
+    "email_via_copilot": "0",
+    # Approvals (owner, 27 Nov 2026): only JRFs go to Power Automate / Teams; no approval after the candidate's reply
+    # and no panel approval — the panel reviews the profile by email instead (app/panel_review.py)
+    "approval_feed_types": "jrf,rfa", # Teams feed (owner, 27 Nov 2026): RFA goes through the same flow as the JRF,
+                                      # same 3 levels HR head → Finance head → CEO; the card carries the full RFA form
+    "candidate_hr_approval": "0",     # 1 = old 'HR approval to proceed' step after the candidate replied
+    "panel_approval": "0",            # 1 = old in-portal panel approval instead of the email review
+    "panel_review_show_ctc": "0",
+    "candidate_mail_channel": "smtp",
+    "wa_slot_mode": "prefer",          # WhatsApp: candidate's slot pick is noted for HR (prefer) or booked directly (book)
+    "wa_slots_after_panel": "0",       # ask the candidate for interview slots on WhatsApp when the panel says proceed
+    "wa_first_message": "auto",        # first WhatsApp message (text mode): auto | friendly | details | formal | short | standard | custom
+    "wa_first_message_custom": "",
+    "shortlist_auto_contact": "1",     # owner 28 Nov 2026: HR's Shortlist button asks for CTC etc. on WhatsApp + email
+    "shortlist_mail_route": "infotech",  # infotech = Power Automate "MITRA panel mail" flow (mobilyinfotech.in) | default
+    "candidate_portal_on": "1",        # owner 29 Nov 2026: candidate portal sign-in sent when HR shortlists (email + WhatsApp after YES)
+    "remote_access_on": "0",           # owner 29 Nov 2026: pages through the tunnel (Cloudflare) after sign-in; OFF by default
+    "remote_access_url": "",           # the tunnel address people use, e.g. https://mitra.example.com
+    "vendor_token": "",                # vendor portal secret (blank = same as the careers secret)
+    "vendor_site_url": "",
+    "interview_feedback_ask": "0",     # email the interviewers a feedback question (buttons) after each interview # owner 27 Nov: mails to candidates by normal mail (SMTP) once SMTP is set; "auto" = old route
+    "panel_mail_queue": "panel",      # panel emails → own PA queue /webhooks/outbox/panel_mail (mobilyinfotech.in flow); "mail" = normal queue     # include current / expected CTC in the panel review email
+    "copilot_mail_flow_url": "",      # the agent flow's HTTP POST URL (contains a signature: treat as a secret)
 }
 
 DEFAULT_USERS = [
@@ -377,6 +418,10 @@ def init_db():
         c.executescript(SCHEMA)
         for k, v in DEFAULT_SETTINGS.items():
             c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
+        # owner (27 Nov 2026, night): RFA approvals use the same Teams flow as the JRF — once, 'jrf' becomes 'jrf,rfa'
+        if not c.execute("SELECT 1 FROM settings WHERE key='feed_types_rfa_v3'").fetchone():
+            c.execute("UPDATE settings SET value='jrf,rfa' WHERE key='approval_feed_types' AND value='jrf'")
+            c.execute("INSERT INTO settings(key, value) VALUES ('feed_types_rfa_v3', '1')")
         # one-time switch of the old default (Opus 5.5) to the cheapest model, as the owner asked
         if not c.execute("SELECT 1 FROM settings WHERE key='model_default_v2'").fetchone():
             c.execute("UPDATE settings SET value='claude-haiku-5-5' WHERE key='claude_model' AND value='claude-opus-5-5'")

@@ -6,6 +6,9 @@ from app import db, workflow as wf
 c = TestClient(app)
 n_ok = 0
 with c:
+    # this test covers the full chain incl. the optional approvals (owner switched them off by default on 27 Nov 2026)
+    db.set_setting("approval_feed_types", "jrf,job_post,candidate_hr,panel,rfa")
+    db.set_setting("candidate_hr_approval", "1"); db.set_setting("panel_approval", "1")
     users = {u["role"]: u["id"] for u in db.query("SELECT * FROM users")}
     def as_(role): c.cookies.set("uid", str(users[role]))
     def ok(r, label):
@@ -17,8 +20,10 @@ with c:
         return r
     for p in ["/", "/requisitions", "/requisitions/new", "/jobs", "/jobs/new", "/candidates", "/approvals", "/interviews", "/offers", "/settings"]:
         ok(c.get(p), "GET " + p)
-    as_("HOD")
-    r = ok(c.post("/requisitions", data=dict(title="Python Dev", department="Eng", min_exp=4, max_exp=8, must_have_skills="Python, SQL", headcount=1, location="Blr", justification="new team", action="submit"), follow_redirects=False), "HOD create")
+    as_("HOD")   # owner (29 Nov 2026): only the HR team raises JRFs
+    assert c.post("/requisitions", data=dict(title="Python Dev"), follow_redirects=False).status_code == 403
+    as_("HR")
+    r = ok(c.post("/requisitions", data=dict(title="Python Dev", department="Eng", min_exp=4, max_exp=8, must_have_skills="Python, SQL", headcount=1, location="Blr", justification="new team", action="submit"), follow_redirects=False), "HR create")
     rid = int(r.headers["location"].split("/")[2].split("?")[0])
     as_("HR")
     ok(c.post(f"/requisitions/{rid}/draft-jd", data=dict(role_type="ONSITE"), follow_redirects=False), "draft jd (no key)")
@@ -66,7 +71,7 @@ with c:
         ok(c.post(f"/applications/{aid}/interviews", data=dict(round=rnd, scheduled_at="2026-11-25T10:00", mode="online"), follow_redirects=False), f"schedule R{rnd}")
         iv = db.one("SELECT id FROM interviews WHERE application_id=? AND round=?", (aid, rnd))
         as_("PANEL"); ok(c.post(f"/interviews/{iv['id']}/feedback", data=dict(rating=4, feedback="solid", result="passed"), follow_redirects=False), f"feedback R{rnd}")
-    as_("RECRUITER"); r = ok(c.get(f"/applications/{aid}"), "detail after R3"); assert "Selected → HR discussion" in r.text
+    as_("RECRUITER"); r = ok(c.get(f"/applications/{aid}"), "detail after R3"); assert "Proceed with candidate" in r.text
     r = c.post(f"/applications/{aid}/rfa", data=dict(proposed_ctc="14 LPA"), follow_redirects=False)
     assert "err=" in r.headers["location"], "RFA must be blocked before the HR discussion"
     ok(c.post(f"/applications/{aid}/hr-discussion", follow_redirects=False), "selected -> HR discussion")

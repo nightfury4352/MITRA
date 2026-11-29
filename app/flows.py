@@ -13,6 +13,8 @@ EVENT_SETTING = {
     "candidate.outreach": "flow_url_outreach",
     "approval.requested": "flow_url_approval_requested",
     "stage.changed": "flow_url_stage_changed",
+    "report.weekly": "flow_url_report_weekly",
+    "sla.breached": "flow_url_sla_breached",
 }
 
 
@@ -28,6 +30,9 @@ def emit(event, payload, wait=False):
     """
     url = url_for(event)
     if not url:
+        return False
+    from . import demo
+    if demo.payload(payload):   # demo data never reaches a flow (app/demo.py)
         return False
     if os.environ.get("MITRA_SAFE_MODE") == "1":  # tests: never call real flows
         db.insert("flow_events", {"direction": "out", "event": event, "payload": json.dumps({"event": event})[:20000],

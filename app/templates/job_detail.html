@@ -1,26 +1,28 @@
 {% extends "base.html" %}
 {% from "_macros.html" import score, rec, stage, status, chain, activity %}
 {% block title %}{{ job.title }}{% endblock %}
-{% block head %}{% if (tab == 'ranked' and counts.queued) or (tab == 'online' and searches and searches[0].status == 'running') %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block head %}{% if tab == 'ranked' and counts.queued %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
 <div class="head">
   <div><a href="/jobs" class="small">← Jobs</a>
   <h1>{{ job.title }} {{ status(job.status) }}</h1>
   <div class="sub">{{ job.department or '' }} · {{ job.location or '' }} · {{ job.role_type or '' }} · {{ job|exp }}
   {% if job.zoho_job_id %}· Zoho #{{ job.zoho_job_id }}{% endif %} {% if job.requisition_id %}· <a href="/requisitions/{{ job.requisition_id }}">JRF #{{ job.requisition_id }}</a>{% endif %}</div></div>
-  <div class="btns">LinkedIn: {{ status(job.posting_status) }} {% if job.linkedin_url %}<a href="{{ job.linkedin_url }}" target="_blank">view post</a>{% endif %}</div>
+  <div class="btns">LinkedIn: {{ status(job.posting_status) }} {% if job.linkedin_url %}<a href="{{ job.linkedin_url }}" target="_blank">view post</a>{% endif %}
+    · Careers site: <a href="/jobs/{{ job.id }}?tab=posting">{{ 'live' if job.careers_published else 'not shown' }}</a>
+    · Vendor portal: <a href="/jobs/{{ job.id }}?tab=posting">{{ 'live' if job.vendor_published else 'not shown' }}</a></div>
 </div>
 
 <div class="tabs">
   <a href="?tab=ranked" class="{% if tab == 'ranked' %}on{% endif %}">⭐ Ranked applicants ({{ counts.total }})</a>
-  <a href="?tab=online" class="{% if tab == 'online' %}on{% endif %}">🔍 Find online</a>
   <a href="?tab=posting" class="{% if tab == 'posting' %}on{% endif %}">Job post & LinkedIn</a>
   <a href="?tab=details" class="{% if tab == 'details' %}on{% endif %}">JD & details</a>
   <a href="?tab=log" class="{% if tab == 'log' %}on{% endif %}">Activity</a>
+  <a href="/jobs/{{ job.id }}/silver">🥈 Silver medalists</a>
 </div>
 
 {% if tab == 'ranked' %}
-{% set staff = user.role in ('HR','RECRUITER','ADMIN') %}
+{% set staff = has_role(user, 'HR','RECRUITER','ADMIN') %}
 {% set done = counts.done or 0 %}{% set total = counts.total or 0 %}
 <div class="card">
   <div class="head" style="margin-bottom:8px">
@@ -89,7 +91,7 @@
   </div>
   {% endfor %}
   </form>
-  {% else %}<div class="empty">{% if f_rec or f_stage %}Nobody matches this filter.{% else %}No applicants yet. They'll show up here as they apply in Zoho — or upload resumes, or try <a href="?tab=online">🔍 Find online</a>.{% endif %}</div>{% endif %}
+  {% else %}<div class="empty">{% if f_rec or f_stage %}Nobody matches this filter.{% else %}No applicants yet. They'll show up here as they apply in Zoho — or upload resumes.{% endif %}</div>{% endif %}
 </div>
 {% endif %}
 
@@ -99,7 +101,7 @@
     <h2>LinkedIn post</h2>
     <form method="post" action="/jobs/{{ job.id }}/posting">
       <textarea name="linkedin_post_text" style="min-height:220px" placeholder="Post text. Leave empty to have your flow use the JD.">{{ job.linkedin_post_text or '' }}</textarea>
-      {% if user.role in ('HR','RECRUITER','ADMIN') %}
+      {% if has_role(user, 'HR','RECRUITER','ADMIN') %}
       <div class="btns" style="margin-top:10px">
         <button class="btn" formaction="/jobs/{{ job.id }}/linkedin-draft">✨ Draft with AI</button>
         <button class="btn" name="action" value="save">Save</button>
@@ -118,69 +120,29 @@
     <div style="margin:10px 0">Status: {{ status(job.posting_status) }}</div>
     {{ chain(appr_chain, user) }}
     {% if job.linkedin_url %}<p>Live post: <a href="{{ job.linkedin_url }}" target="_blank">{{ job.linkedin_url }}</a></p>{% endif %}
+    <h3 style="font-size:15px;margin-top:16px">Careers website</h3>
+    {% if job.vendor_published %}
+      <p class="small">🤝 Shown on the <b>vendor portal</b>{% if job.vendor_published_at %} since {{ job.vendor_published_at[:16] }}{% endif %} (JRF sourcing = Vendor). Profiles vendors submit land in this job.</p>
+      {% if has_role(user, 'HR','ADMIN') %}<form method="post" action="/jobs/{{ job.id }}/careers"><button class="btn bad" name="action" value="vendor_remove">🗑 Remove from vendor portal</button></form>{% endif %}
+    {% elif has_role(user, 'HR','ADMIN') and job.posting_status in ('approved','posted') %}
+      <form method="post" action="/jobs/{{ job.id }}/careers" style="margin-bottom:10px"><button class="btn" name="action" value="vendor_show">Show on vendor portal</button></form>
+    {% endif %}
+    {% if job.careers_published %}
+      <p class="small">✅ Shown on the careers website{% if job.careers_published_at %} since {{ job.careers_published_at[:16] }}{% endif %}. Applications from there land in this job and are ranked automatically when auto-ranking is ON.</p>
+      {% if has_role(user, 'HR','ADMIN') %}<form method="post" action="/jobs/{{ job.id }}/careers" onsubmit="return confirm('Remove this job from the careers website? Applicants already received stay in MITRA.')">
+        <button class="btn bad" name="action" value="remove">🗑 Remove from careers website</button></form>{% endif %}
+    {% else %}
+      <p class="small muted">Not on the careers website. A job appears there when its job post review is approved.</p>
+      {% if has_role(user, 'HR','ADMIN') and job.posting_status in ('approved','posted') %}<form method="post" action="/jobs/{{ job.id }}/careers">
+        <button class="btn" name="action" value="show">Show on careers website again</button></form>{% endif %}
+    {% endif %}
   </div>
 </div>
 {% endif %}
 
 {% if tab == 'details' %}
-{% if user.role in ('HR','RECRUITER','ADMIN') %}{% include "_job_form.html" %}{% else %}
+{% if has_role(user, 'HR','RECRUITER','ADMIN') %}{% include "_job_form.html" %}{% else %}
 <div class="card"><pre class="jd">{{ job.jd_text }}</pre></div>{% endif %}
-{% endif %}
-
-{% if tab == 'online' %}
-{% set running = searches and searches[0].status == 'running' %}
-<div class="grid g2">
-  <div class="card">
-    <h2>🔍 Search the web for people who fit this job</h2>
-    {% if user.role in ('HR','RECRUITER','ADMIN') %}
-    <form method="post" action="/jobs/{{ job.id }}/source">
-      <label class="f">Anything specific? (optional)</label>
-      <textarea name="instructions" style="min-height:70px" placeholder="e.g. Based in Bengaluru or Pune · fintech background · active on GitHub · currently at a product company"></textarea>
-      <div class="btns" style="margin-top:10px">
-        <select name="max_results" style="width:auto">{% for n in [10,15,20,30] %}<option value="{{ n }}" {% if n == 15 %}selected{% endif %}>Up to {{ n }} people</option>{% endfor %}</select>
-        <button class="btn primary" {% if running or not search_ready[0] %}disabled{% endif %}>{{ 'Searching…' if running else 'Search online' }}</button>
-      </div>
-      <div class="small muted" style="margin-top:6px">Uses {{ search_label }} — <a href="/settings?tab=ai#search">change</a>.</div>
-      {% if not search_ready[0] %}<div class="small" style="color:var(--bad);margin-top:6px">{{ search_ready[1] }} <a href="/settings?tab=ai#search">Open Settings</a>.</div>{% endif %}
-    </form>
-    {% endif %}
-    {% if running %}<p><span class="live">Searching GitHub, portfolios, public profiles… ({{ '5–10' if search_slow else '1–3' }} min, page refreshes itself)</span></p>{% endif %}
-    {% if searches and searches[0].status == 'error' %}<div class="flash err small" style="margin-top:10px">Last search failed: {{ searches[0].error }}</div>{% endif %}
-  </div>
-  <div class="card tip" style="margin:0">
-    <b>How it works</b>
-    <ul class="small" style="margin:6px 0 0;padding-left:18px">
-      <li>AI uses web search to find real people with a public professional footprint matching the JD.</li>
-      <li>Each person gets a fit score and the reasons. <b>“Link seen in search”</b> means the URL came straight from a search result.</li>
-      <li>Click <b>Add to job</b> to put them in the ranked list (ranked on their public profile). Upload their resume later for a full ranking.</li>
-      <li>Only public, professional info is used. Check the profile yourself before reaching out.</li>
-    </ul>
-  </div>
-</div>
-
-<div class="card">
-  <h2>People found ({{ leads|length }})</h2>
-  {% for l in leads %}
-  <div class="lead {{ 'added' if l.status == 'added' }}">
-    <div class="bigscore {% if (l.match_score or 0) >= 75 %}s-hi{% elif (l.match_score or 0) >= 55 %}s-mid{% else %}s-lo{% endif %}">{{ l.match_score or '–' }}</div>
-    <div>
-      <b>{{ l.name }}</b> <span class="small muted">{{ l.headline }}</span>
-      <div class="small muted">{{ l.location or 'Location unknown' }}{% if l.est_experience %} · ~{{ '%g'|format(l.est_experience) }} yrs{% endif %} · found on {{ l.source_site }}
-        {% if l.link_verified %}<span class="badge b-good">Link seen in search</span>{% else %}<span class="badge b-warn">Check link</span>{% endif %}</div>
-      <div class="small" style="margin-top:4px">{{ l.summary }}</div>
-      <div class="small muted" style="margin-top:2px"><b>Why:</b> {{ l.match_reasons }}</div>
-      {% if l.skills %}<div class="btns" style="margin-top:6px">{% for sk in l.skills.split(', ')[:8] %}<span class="badge">{{ sk }}</span>{% endfor %}</div>{% endif %}
-    </div>
-    <div class="btns" style="flex-direction:column;align-items:stretch">
-      <a class="btn sm" href="{{ l.profile_url }}" target="_blank" rel="noopener noreferrer">View profile ↗</a>
-      {% if l.status == 'added' %}<a class="btn sm" href="/applications/{{ l.application_id }}">Added ✓</a>
-      {% elif user.role in ('HR','RECRUITER','ADMIN') %}
-      <form method="post" action="/leads/{{ l.id }}/add"><button class="btn sm good" style="width:100%">+ Add to job</button></form>
-      <form method="post" action="/leads/{{ l.id }}/dismiss"><button class="btn sm" style="width:100%">Dismiss</button></form>{% endif %}
-    </div>
-  </div>
-  {% else %}<div class="empty">No one found yet — run a search above.</div>{% endfor %}
-</div>
 {% endif %}
 
 {% if tab == 'log' %}<div class="card">{{ activity(log) }}</div>{% endif %}

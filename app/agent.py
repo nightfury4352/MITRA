@@ -24,6 +24,7 @@ What the agent does by itself (each step can be switched off in the Agent page):
 It NEVER approves or rejects anything: every approval stays with HR, Finance and the CEO.
 It is OFF by default — nothing happens until someone switches it on.
 """
+import os
 import re
 import threading
 import time
@@ -56,6 +57,7 @@ STEPS = [  # (setting, label shown on the Agent page)
                             "email (plus the WhatsApp opt-in if that option is on) — OFF by default"),
     ("agent_reminders", "Remind approvers whose approval is waiting too long"),
     ("agent_auto_documents", "After 3 interviews passed: start HR discussion, request documents, send reminders"),
+    ("rfa_draft_after_round2", "After interview round 2 is passed: prepare the RFA as a draft (no approvals until HR raises it)"),
     ("agent_auto_rfa", "Raise the RFA when all documents are verified and the agreed CTC is recorded"),
     ("agent_auto_offer", "Release the offer when the RFA is fully approved"),
 ]
@@ -140,6 +142,8 @@ def requisition_from_email(email_text, actor, mpp_code=""):
         "role_type": data.get("role_type") or None, "budget_min": data.get("budget_min", ""),
         "budget_max": data.get("budget_max", ""), "mpp_code": code, "source_email": email_text[:20000],
         "hod_id": hod["id"] if hod else None, "status": "submitted"})
+    from . import jrf_fields
+    jrf_fields.ensure_no(rid)
     db.log("jrf", rid, "requisition_from_email", f"Read by {ACTOR}" + (f" · MPP {code}" if code else " · no MPP code found"), actor)
     return rid
 
@@ -181,7 +185,7 @@ def run_once(dry_run=False):
         for key, step in (("agent_auto_jrf", _step_jrf), ("agent_auto_post", _step_start_work),
                           ("agent_auto_outreach", _step_outreach),
                           ("agent_reminders", _step_reminders), ("agent_auto_documents", _step_documents),
-                          ("agent_auto_rfa", _step_rfa), ("agent_auto_offer", _step_offer)):
+                          ("rfa_draft_after_round2", _step_rfa_draft), ("agent_auto_rfa", _step_rfa), ("agent_auto_offer", _step_offer)):
             if not _on(key):
                 continue
             try:
@@ -222,15 +226,42 @@ def _step_jrf(run):
 
 # 4: approved JRF → start working
 def _step_start_work(run):
-    for j in db.query("""SELECT j.* FROM jobs j WHERE j.requisition_id IS NOT NULL AND j.status='open'
-                         AND j.posting_status='draft' ORDER BY j.id"""):
+    for j in db.query("""SELECT j.* FROM jobs j JOIN requisitions r ON r.id=j.requisition_id
+                         WHERE r.status='approved' AND j.status='open' AND j.posting_status='draft' ORDER BY j.id"""):
         if run.dry_run:
             run.record("start_work", "job", j["id"], "done", f"Would draft the LinkedIn post for '{j['title']}' and send it for HR review")
             continue
-        text = j["linkedin_post_text"] or ranking.draft_linkedin_post(j)
-        db.update("jobs", j["id"], {"linkedin_post_text": text})
-        wf.submit_job_post_for_review(j["id"], ACTOR)
+        _start_work_job(j)
         run.record("start_work", "job", j["id"], "done", f"Drafted the LinkedIn post for '{j['title']}' and sent it for HR review")
+
+
+def _start_work_job(j):
+    text = j["linkedin_post_text"] or ranking.draft_linkedin_post(j)
+    db.update("jobs", j["id"], {"linkedin_post_text": text})
+    wf.submit_job_post_for_review(j["id"], ACTOR)
+
+
+def start_work_now(job_id):
+    """Called the moment a JRF's last level approves: the agent drafts the LinkedIn / careers post and sends it to HR
+    for review right away instead of on its next run. Same switches as the agent step (agent_enabled + agent_auto_post).
+    Runs in a thread (Claude call) unless hosted / safe mode."""
+    if not (_on("agent_auto_post") and db.get_setting("agent_enabled", "0") == "1"):
+        return False
+
+    def go():
+        try:
+            j = db.one("SELECT * FROM jobs WHERE id=? AND status='open' AND posting_status='draft'", (job_id,))
+            if j:
+                _start_work_job(j)
+                db.log("job", job_id, "agent_post_drafted_on_approval", "JRF approved → post drafted for HR review", ACTOR)
+        except Exception as e:
+            db.log("job", job_id, "agent_post_draft_error", str(e), ACTOR)
+
+    if db.HOSTED or os.environ.get("MITRA_SAFE_MODE") == "1":
+        go()
+    else:
+        threading.Thread(target=go, daemon=True).start()
+    return True
 
 
 # 3 & 8: approval reminders (the agent never decides an approval)
@@ -257,7 +288,7 @@ def _step_reminders(run):
 # 5: selected → HR discussion + documents
 def _step_documents(run):
     selected = db.query("""SELECT a.id, c.name, c.email FROM applications a JOIN candidates c ON c.id=a.candidate_id
-                           WHERE a.stage='interview_3'
+                           WHERE COALESCE(c.is_demo,0)=0 AND a.stage='interview_3'
                            AND (SELECT COUNT(*) FROM interviews i WHERE i.application_id=a.id AND i.result='passed') >= 3
                            AND NOT EXISTS (SELECT 1 FROM interviews i WHERE i.application_id=a.id AND i.result='scheduled')""")
     for a in selected:
@@ -269,7 +300,7 @@ def _step_documents(run):
         run.record("documents", "application", a["id"], "done", f"{a['name']} cleared 3 rounds → HR discussion; checklist created")
     hours = float(db.get_setting("agent_reminder_hours", "24") or 24)
     for a in db.query("""SELECT a.*, c.name, c.email FROM applications a JOIN candidates c ON c.id=a.candidate_id
-                         WHERE a.stage='hr_discussion' ORDER BY a.id"""):
+                         WHERE COALESCE(c.is_demo,0)=0 AND a.stage='hr_discussion' ORDER BY a.id"""):
         s = documents.summary(a["id"])
         if s["missing"] and not a["docs_requested_at"]:
             if not a["email"]:
@@ -291,10 +322,24 @@ def _step_documents(run):
                        f"{a['name']}: HR to verify {len(s['to_verify'])} document(s) — {', '.join(s['to_verify'][:3])}")
 
 
+# round 2 passed → RFA draft (catches results recorded anywhere, e.g. from Teams)
+def _step_rfa_draft(run):
+    for a in db.query("""SELECT DISTINCT a.id, c.name FROM applications a JOIN candidates c ON c.id=a.candidate_id
+                         JOIN interviews i ON i.application_id=a.id AND i.round=? AND i.result='passed'
+                         WHERE COALESCE(c.is_demo,0)=0 AND a.stage NOT IN ('rejected','withdrawn')
+                           AND NOT EXISTS (SELECT 1 FROM rfas r WHERE r.application_id=a.id) ORDER BY a.id""",
+                      (documents.RFA_DRAFT_ROUND,)):
+        if run.dry_run:
+            run.record("rfa", "application", a["id"], "done", f"Would prepare the RFA draft for {a['name']}")
+            continue
+        if documents.draft_rfa(a["id"], ACTOR):
+            run.record("rfa", "application", a["id"], "done", f"Prepared the RFA draft for {a['name']} (not raised)")
+
+
 # 6-7: verified → RFA
 def _step_rfa(run):
     for a in db.query("""SELECT a.*, c.name, j.title job_title FROM applications a JOIN candidates c ON c.id=a.candidate_id
-                         JOIN jobs j ON j.id=a.job_id WHERE a.stage='hr_discussion' ORDER BY a.id"""):
+                         JOIN jobs j ON j.id=a.job_id WHERE COALESCE(c.is_demo,0)=0 AND a.stage='hr_discussion' ORDER BY a.id"""):
         if not documents.summary(a["id"])["all_verified"]:
             continue
         if not (a.get("hr_ctc") or "").strip():
@@ -305,6 +350,9 @@ def _step_rfa(run):
             continue
         ivs = db.query("SELECT round, rating, feedback FROM interviews WHERE application_id=? AND result='passed' ORDER BY round", (a["id"],))
         just = (a.get("hr_discussion_notes") or "").strip()
+        draft = db.one("SELECT justification FROM rfas WHERE application_id=? AND status='draft'", (a["id"],))
+        if draft and draft["justification"]:
+            just = (just + "\n\n" if just else "") + draft["justification"].split("\n", 2)[-1].strip()
         just += ("\n\n" if just else "") + "Interviews: " + "; ".join(f"R{i['round']} {i['rating'] or '-'}/5" for i in ivs)
         documents.raise_rfa(a["id"], ACTOR, a["hr_ctc"], a.get("hr_designation") or a["job_title"],
                             a.get("hr_joining_date") or "", just + "\nAll documents verified.")
@@ -320,7 +368,7 @@ def _step_outreach(run):
     wa = db.get_setting("agent_outreach_whatsapp", "0") == "1"
     rows = db.query("""SELECT a.id, a.stage, a.ai_score, c.name, c.email, c.phone, j.title FROM applications a
                        JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id
-                       WHERE j.status='open' AND a.rank_status='done' AND a.ai_score >= ?
+                       WHERE COALESCE(c.is_demo,0)=0 AND j.status='open' AND a.rank_status='done' AND a.ai_score >= ?
                          AND a.stage IN ('ranked','shortlisted')
                          AND NOT EXISTS (SELECT 1 FROM emails e WHERE e.application_id=a.id AND e.kind='outreach')
                        ORDER BY a.ai_score DESC, a.id""", (threshold,))
@@ -357,7 +405,7 @@ def _step_outreach(run):
 
 def _step_offer(run):
     for a in db.query("""SELECT a.id, c.name, c.email FROM applications a JOIN candidates c ON c.id=a.candidate_id
-                         WHERE a.stage='rfa' AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.application_id=a.id)"""):
+                         WHERE COALESCE(c.is_demo,0)=0 AND a.stage='rfa' AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.application_id=a.id)"""):
         if wf.chain_status("rfa", a["id"]) != "approved":
             continue
         rfa = db.one("SELECT * FROM rfas WHERE application_id=?", (a["id"],))

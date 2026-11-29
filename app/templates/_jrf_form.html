@@ -1,0 +1,45 @@
+{# The JRF fields in the company sheet's order. r = the requisition (or None for a new one). #}
+{% macro jrf_grid(r, jf) %}
+{% set v = r or {} %}
+<div class="small muted" style="margin:4px 0 10px">
+  <b>Sl.#</b> {{ v.id or 'given when saved' }} · <b>Request Raised on</b> {{ (v.created_at or 'today')[:10] }} ·
+  <b>Status</b> {{ jf.status_label(v.status) }}
+</div>
+<div class="row3">
+  {% for f in jf.form_fields() if f.key != 'remarks' %}
+  <div><label class="f">{{ f.label }}</label>
+    {% if f.kind == 'select' %}
+      <select name="{{ f.key }}">{% for o in f.options %}<option value="{{ o }}" {% if (v[f.key] or '') == o %}selected{% endif %}>{{ o or '—' }}</option>{% endfor %}{% if v[f.key] and v[f.key] not in f.options %}<option value="{{ v[f.key] }}" selected>{{ v[f.key] }}</option>{% endif %}</select>
+    {% elif f.kind == 'exp' %}
+      <div style="display:flex;gap:6px;align-items:center">
+        <input type="number" step="0.5" min="0" name="min_exp" value="{{ v.min_exp if v.min_exp is not none else 0 }}" aria-label="Minimum years">
+        <span class="muted">to</span>
+        <input type="number" step="0.5" min="0" name="max_exp" value="{{ v.max_exp if v.max_exp is not none else 5 }}" aria-label="Maximum years"></div>
+    {% elif f.kind == 'budget' %}
+      <div style="display:flex;gap:6px;align-items:center">
+        <input type="text" name="budget_min" value="{{ v.budget_min or '' }}" placeholder="min, e.g. 12 LPA" aria-label="Budget minimum">
+        <span class="muted">to</span>
+        <input type="text" name="budget_max" value="{{ v.budget_max or '' }}" placeholder="max" aria-label="Budget maximum"></div>
+    {% else %}
+      <input type="text" name="{{ f.key }}" value="{{ v[f.key] or ('Bangalore' if f.key == 'location' and not v.id else '') }}" placeholder="{{ f.help }}" {% if f.key == 'title' %}required{% endif %}>
+    {% endif %}
+  </div>{% endfor %}
+</div>
+<label class="f">Remarks</label><textarea name="remarks" style="min-height:70px">{{ v.remarks or '' }}</textarea>
+{% endmacro %}
+
+{# Read-only: every field in the sheet's order #}
+{% macro jrf_view(r, jf, show_money) %}
+<div class="kv">
+  {% for label, fn in jf.TRACKER_COLUMNS %}
+    {% if label != 'Sl.#' and (show_money or label not in jf.TRACKER_MONEY) %}
+    {% set val = fn(r) %}
+    <div>{{ label }}</div><div>{{ val if val else '-' }}</div>
+    {% endif %}
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro jrf_status(s, jf) -%}
+<span class="badge {% if s == 'approved' %}b-good{% elif s in ('rejected','closed') %}b-bad{% elif s == 'jrf_pending' %}b-warn{% endif %}">{{ jf.status_label(s) }}</span>
+{%- endmacro %}

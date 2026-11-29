@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Vendor portal · {{ company }}</title>
+{% include "_vendor_style.html" %}</head>
+<body>
+<header class="top"><div class="wrap nav">
+  <a class="brand" href="/vendor"><span class="mark">M</span><span>{{ company }}<small>Vendor partner portal</small></span></a>
+  <div class="who"><span>{{ v.agency }}</span><a href="/vendor/logout">Sign out</a></div></div></header>
+<section class="hero"><div class="wrap"><h1>Welcome, {{ v.agency }} 👋</h1><p>Open requirements for your agency, and every profile you have submitted.</p></div></section>
+<main class="wrap">
+  <div class="tiles">
+    <div class="tile"><b>{{ jobs|length }}</b><span>Open requirements</span></div>
+    <div class="tile"><b>{{ sm.submitted }}</b><span>Profiles submitted</span></div>
+    <div class="tile"><b>{{ sm.progress }}</b><span>Shortlisted / interviewing</span></div>
+    <div class="tile"><b>{{ sm.selected }}</b><span>Selected</span></div>
+    <div class="tile"><b>{{ sm.offers }}</b><span>Offers released</span></div>
+  </div>
+  {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+  <section class="card" id="jobs"><h2>📌 Open requirements</h2>
+    {% if jobs %}<div class="jobs">{% for j in jobs %}
+      <div class="job"><span class="id">REQ #{{ j.id }}</span><h3>{{ j.title }}</h3>
+        <div class="tags">{% for t in [j.location, j.experience, j.role_type, j.department] if t %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+        {% if j.must_have_skills %}<p>Must-have: {{ j.must_have_skills[:140] }}</p>{% endif %}
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto"><span class="small muted">{{ j.mine }} submitted by you</span>
+          <a class="btn" href="/vendor/jobs/{{ j.id }}">View &amp; submit</a></div></div>{% endfor %}</div>
+    {% else %}<p class="muted" style="margin:0">No open requirements right now. Please check back soon.</p>{% endif %}
+  </section>
+  <section class="card" id="mine"><h2>👥 Your submissions</h2>
+    {% if subs %}<div style="overflow-x:auto"><table><tr><th>Candidate</th><th>Requirement</th><th>Submitted</th><th>Status</th><th>Interviews done</th></tr>
+      {% for s in subs %}<tr><td><b>{{ s.name }}</b><div class="small muted">{{ s.email }}</div></td><td><a href="/vendor/jobs/{{ s.job_id }}">{{ s.job_title }}</a></td>
+        <td class="small">{{ (s.created_at or '')[:10] }}</td><td><span class="pill p-{{ s.tone }}">{{ s.status }}</span></td><td class="small">{{ s.rounds_done }}</td></tr>{% endfor %}</table></div>
+    {% else %}<p class="muted" style="margin:0">No profiles submitted yet. Open a requirement above to submit one.</p>{% endif %}
+  </section>
+</main></body></html>

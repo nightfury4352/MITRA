@@ -66,7 +66,7 @@
       <div class="lv-sub" id="sub">Loading…</div>
       <div class="lv-chips" id="chips"></div>
       <div class="lv-btns" style="margin-top:12px">
-        {% if user.role in ('HR','ADMIN') %}<form method="post" action="/agent/switch" id="switchForm"><input type="hidden" name="on" id="switchVal" value="1"><input type="hidden" name="next" value="/agent/live"><button class="btn primary" id="switchBtn">Switch on</button></form>
+        {% if has_role(user, 'HR','ADMIN') %}<form method="post" action="/agent/switch" id="switchForm"><input type="hidden" name="on" id="switchVal" value="1"><input type="hidden" name="next" value="/agent/live"><button class="btn primary" id="switchBtn">Switch on</button></form>
         <form method="post" action="/agent/run"><input type="hidden" name="next" value="/agent/live"><button class="btn" id="runBtn">▶ Run now</button></form>{% endif %}
         <a class="btn" href="/agent">Agent settings</a>
       </div>

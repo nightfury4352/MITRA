@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{{ j.title }} · Vendor portal</title>
+{% include "_vendor_style.html" %}</head>
+<body>
+<header class="top"><div class="wrap nav">
+  <a class="brand" href="/vendor"><span class="mark">M</span><span>{{ company }}<small>Vendor partner portal</small></span></a>
+  <div class="who"><span>{{ v.agency }}</span><a href="/vendor/logout">Sign out</a></div></div></header>
+<section class="hero"><div class="wrap"><p><a href="/vendor" style="color:#cfe9e2">← All requirements</a></p>
+  <h1>{{ j.title }}</h1><p>REQ #{{ j.id }}{% for t in [j.location, j.experience, j.role_type, j.department] if t %} · {{ t }}{% endfor %}</p></div></section>
+<main class="wrap">
+  {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+  <div class="cols">
+    <section class="card"><h2>About the role</h2>
+      {% if j.must_have_skills %}<p><b>Must-have skills:</b> {{ j.must_have_skills }}</p>{% endif %}
+      {% if j.nice_to_have_skills %}<p><b>Nice to have:</b> {{ j.nice_to_have_skills }}</p>{% endif %}
+      {% if j.description %}<div class="jd">{{ j.description }}</div>{% endif %}</section>
+    <section class="card"><h2>Submit a candidate</h2>
+      <form class="sub" method="post" action="/vendor/jobs/{{ j.id }}/submit" enctype="multipart/form-data">
+        <label>Candidate full name *<input type="text" name="name" required maxlength="120"></label>
+        <label>Email *<input type="email" name="email" required maxlength="200"></label>
+        <label>Mobile (with country code)<input type="tel" name="phone" maxlength="40" placeholder="+91 98765 43210"></label>
+        <label>Resume * <span class="small muted">PDF, DOC, DOCX, RTF or TXT · up to 5 MB</span><input type="file" name="resume" required accept=".pdf,.doc,.docx,.rtf,.txt"></label>
+        <label class="check"><input type="checkbox" name="whatsapp_ok" value="1"> The candidate agreed to be contacted on WhatsApp</label>
+        <label class="check"><input type="checkbox" name="consent" value="1" required> The candidate agreed to be submitted for this role *</label>
+        <button class="btn">Submit candidate</button>
+      </form></section>
+  </div>
+  <section class="card" id="mine"><h2>Your candidates for this requirement</h2>
+    {% if subs %}<table><tr><th>Candidate</th><th>Submitted</th><th>Status</th></tr>
+      {% for s in subs %}<tr><td><b>{{ s.name }}</b><div class="small muted">{{ s.email }}</div></td><td class="small">{{ (s.created_at or '')[:10] }}</td><td><span class="pill p-{{ s.tone }}">{{ s.status }}</span></td></tr>{% endfor %}</table>
+    {% else %}<p class="muted" style="margin:0">None yet.</p>{% endif %}</section>
+</main>
+</body></html>

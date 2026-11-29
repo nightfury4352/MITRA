@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS notes (
 NEW_COLUMNS = {
     "applications": [("starred", "INTEGER DEFAULT 0"), ("stage_changed_at", "TEXT")],
     "interviews": [("duration_min", "INTEGER DEFAULT 45"), ("panel_emails", "TEXT"), ("notes", "TEXT"),
-                   ("invite_sent", "INTEGER DEFAULT 0")],
+                   ("invite_sent", "INTEGER DEFAULT 0"), ("attendee_emails", "TEXT"),
+                   ("recommendation", "TEXT"), ("technical_rating", "INTEGER"), ("communication_rating", "INTEGER"),
+                   ("culture_rating", "INTEGER"), ("strengths", "TEXT"), ("concerns", "TEXT"),
+                   ("feedback_by", "TEXT"), ("feedback_at", "TEXT")],
     "emails": [("kind", "TEXT"), ("sent_by", "TEXT")],
 }
 
@@ -76,6 +79,9 @@ def init():
         for kind, name, subject, body in DEFAULT_TEMPLATES:
             c.execute("INSERT OR IGNORE INTO email_templates(kind, name, subject, body) VALUES (?,?,?,?)",
                       (kind, name, subject, body))
+
+
+RECOMMENDATIONS = {"strong_hire": "Strong hire", "hire": "Hire", "hold": "Hold / not sure", "no_hire": "No hire"}
 
 
 # ------------------------------------------------------------------ tracking
@@ -201,8 +207,8 @@ def render_template(kind, app_id, recruiter, interview=None):
     return t["subject"].format_map(ctx), t["body"].format_map(ctx)
 
 
-def send_email(app_id, to, subject, body, channel, kind, actor, attachments=None):
-    status, error = mailer.send(app_id, to, subject, body, channel, attachments=attachments)
+def send_email(app_id, to, subject, body, channel, kind, actor, attachments=None, cc=""):
+    status, error = mailer.send(app_id, to, subject, body, channel, attachments=attachments, cc=cc)
     last = db.one("SELECT id FROM emails WHERE application_id=? ORDER BY id DESC LIMIT 1", (app_id,))
     if last:
         db.update("emails", last["id"], {"kind": kind, "sent_by": actor})
@@ -249,7 +255,8 @@ def schedule(app_id, data, actor, recruiter):
         "application_id": app_id, "round": rnd, "scheduled_at": data["scheduled_at"].replace("T", " "),
         "duration_min": int(data.get("duration_min") or 45), "mode": data.get("mode") or "online",
         "meeting_link": data.get("meeting_link", ""), "panel_names": data.get("panel_names", ""),
-        "panel_emails": data.get("panel_emails", ""), "notes": data.get("notes", "")})
+        "panel_emails": data.get("panel_emails", ""), "notes": data.get("notes", ""),
+        "attendee_emails": _attendees(data)})
     wf.move_stage(app_id, f"interview_{rnd}", actor)
     msgs = _send_invites(app_id, iid, data, actor, recruiter, "interview_invite")
     return iid, msgs
@@ -270,11 +277,55 @@ def cancel(iid, actor):
     db.log("application", iv["application_id"], "interview_cancelled", f"Round {iv['round']}", actor)
 
 
+def _attendees(data):
+    """Other people who should attend (picked MITRA users + typed emails), comma separated."""
+    picked = data.get("attendee_users") or []
+    if isinstance(picked, str):
+        picked = [picked]
+    emails = [u["email"] for u in (db.one("SELECT email FROM users WHERE id=?", (int(x),)) for x in picked if str(x).isdigit())
+              if u and u["email"]]
+    emails += [e.strip() for e in re.split(r"[,;\s]+", data.get("attendee_emails") or "") if "@" in e]
+    return ", ".join(dict.fromkeys(emails))
+
+
+def _invites_via_pa(app_id, iv, a, data, actor, recruiter, kind):
+    """One Teams meeting (Power Automate) with the candidate, interviewers and other attendees, plus a short
+    brief email to each interviewer. Nothing is sent by MITRA itself."""
+    from . import pa_outbox
+    start = _parse_dt(iv["scheduled_at"])
+    if not start:
+        return ["invite not queued: the date/time could not be read"]
+    subj, body = (data.get("subject"), data.get("body")) if data.get("subject") else render_template(kind, app_id, recruiter, iv)
+    people, ids, msgs = [], [], []
+    if data.get("notify_candidate") and a["email"]:
+        people.append(a["email"])
+        ids.append(db.insert("emails", {"application_id": app_id, "to_email": a["email"], "subject": subj, "body": body,
+                                        "channel": "pa", "status": "queued", "kind": kind, "sent_by": actor}))
+    elif data.get("notify_candidate"):
+        msgs.append("candidate has no email address — not invited")
+    panel = pa_outbox.emails_in(iv["panel_emails"]) if data.get("notify_panel") else []
+    others = pa_outbox.emails_in(iv.get("attendee_emails") or "")
+    people += panel + others
+    if not people:
+        return msgs + ["nobody to invite"]
+    online = (iv["mode"] or "online") == "online"
+    location = "" if online else (iv["meeting_link"] or "")
+    pa_outbox.queue_meeting(app_id, iv["id"], subj, body, start, iv["duration_min"] or 45, people, location=location,
+                            online=online, email_ids=ids)
+    msgs.append(f"Teams meeting queued for Power Automate ({len(dict.fromkeys(people))} attendee(s))")
+    # owner (27 Nov 2026): the Teams invite is the only interview mail (it carries the join link) — no separate
+    # interviewer brief with a feedback link; the panel gets the 1–10 feedback buttons after the interview instead
+    db.log("application", app_id, "interview_invite_queued", f"Round {iv['round']} · {', '.join(people)}", actor)
+    return msgs
+
+
 def _send_invites(app_id, iid, data, actor, recruiter, kind):
     iv = db.one("SELECT * FROM interviews WHERE id=?", (iid,))
     a = db.one("SELECT c.email, c.name, j.title FROM applications a JOIN candidates c ON c.id=a.candidate_id "
                "JOIN jobs j ON j.id=a.job_id WHERE a.id=?", (app_id,))
     channel, msgs = data.get("channel") or "manual", []
+    if channel == "pa" and mailer.pa_ok():
+        return _invites_via_pa(app_id, iv, a, data, actor, recruiter, kind)
     summary = f"Interview: {a['name']} — {a['title']} (Round {iv['round']})"
     if data.get("notify_candidate") and a["email"]:
         subj, body = (data.get("subject"), data.get("body")) if data.get("subject") else render_template(kind, app_id, recruiter, iv)

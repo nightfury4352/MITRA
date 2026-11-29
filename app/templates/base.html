@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}MITRA{% endblock %} · MITRA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/static/style.css">
 {% block head %}{% endblock %}
 </head>
@@ -12,13 +14,17 @@
   <aside class="side">
     <div class="brand" title="Mobily Infotech Recruitment AI"><span class="mit">MIT</span>RA<small>Mobily Infotech Recruitment AI</small></div>
     <nav>
+      {% if panel_view %}
+      <div class="sec">Interview panel</div>
+      {{ nav("/", "📅", "My interviews", path) }}
+      {% else %}
       <div class="sec">Overview</div>
       {{ nav("/", "📊", "Dashboard", path) }}
       <div class="sec">Recruiting</div>
-      {{ nav("/jobs", "💼", "Jobs & ranking", path) }}
+      {{ nav("/jobs", "💼", "Job posts", path) }}
       {{ nav("/tracker", "⭐", "Candidate tracker", path) }}
       {{ nav("/candidates", "👥", "All candidates", path) }}
-      {{ nav("/find", "🔍", "Find online", path) }}
+      {% if has_role(user, 'HR', 'RECRUITER') %}{{ nav("/vendors", "🤝", "Vendors", path) }}{% endif %}
       <div class="sec">Engage</div>
       {{ nav("/interviews", "📅", "Interviews", path) }}
       {{ nav("/communications", "✉️", "Communications", path) }}
@@ -29,20 +35,63 @@
       {{ nav("/requisitions", "📝", "Requisitions (JRF)", path) }}
       <a href="/approvals" class="{% if path.startswith('/approvals') %}on{% endif %}"><span><i>✅</i>Approvals</span>{% if pending_count %}<span class="pill">{{ pending_count }}</span>{% endif %}</a>
       {{ nav("/offers", "🎉", "Offers & onboarding", path) }}
+      <div class="sec">Insights</div>
+      {{ nav("/pipeline", "🧭", "Pipeline", path) }}
+      {{ nav("/reports", "📋", "Reports", path) }}
       <div class="sec">Admin</div>
       {{ nav("/settings", "⚙️", "Settings", path) }}
       {{ nav("/api-docs", "🧩", "API docs (Copilot)", path) }}
+      {% endif %}
     </nav>
-    <form class="whoami" method="post" action="/switch-user">
-      <label>Acting as</label>
-      <select name="user_id" onchange="this.form.submit()">
-        {% for u in users %}<option value="{{ u.id }}" {% if u.id == user.id %}selected{% endif %}>{{ u.name }}</option>{% endfor %}
-      </select>
-    </form>
+    <div class="whoami">
+      <label>Signed in as</label>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;color:#fff;font-weight:600;font-size:14px">
+        <span>{{ me.name }} <span class="small" style="opacity:.7;font-weight:500">· {{ ROLE_LABELS.get(me.role, me.role) }}</span></span>
+        {% if login_on %}<form method="post" action="/logout" style="margin:0"><button class="btn sm" title="Sign out">Sign out</button></form>{% endif %}
+      </div>
+      {% if can_switch %}
+      <form method="post" action="/switch-user" style="margin-top:8px">
+        <label>View as{% if user.viewing_as %} <b style="color:#ffc861">({{ user.name }})</b>{% endif %}</label>
+        <select name="user_id" onchange="this.form.submit()">
+          {% for u in users %}<option value="{{ u.id }}" {% if u.id == user.id %}selected{% endif %}>{{ u.name }}</option>{% endfor %}
+        </select>
+      </form>{% endif %}
+    </div>
   </aside>
+  <script>
+  // keep the left panel where it was scrolled when a menu link opens a new page
+  (function () {
+    var side = document.querySelector('.side'), KEY = 'mitra-side-scroll';
+    try { var y = sessionStorage.getItem(KEY); if (y) side.scrollTop = +y; } catch (e) {}
+    function save() { try { sessionStorage.setItem(KEY, side.scrollTop); } catch (e) {} }
+    side.addEventListener('scroll', save, { passive: true });
+    window.addEventListener('pagehide', save);
+  })();
+  // owner (27 Nov 2026): after a button (Verify, file a WhatsApp document, Approve …) the page comes back to the same
+  // place instead of jumping to the top; the confirmation shows as a small pop-up instead
+  (function () {
+    var KEY = 'mitra-page-scroll', saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch (e) {}
+    document.addEventListener('submit', function (ev) {
+      var f = ev.target;
+      if (!f || (f.method || '').toLowerCase() !== 'post' || f.target === '_blank') return;
+      try { sessionStorage.setItem(KEY, JSON.stringify({ p: location.pathname, y: window.scrollY, t: Date.now() })); } catch (e) {}
+    }, true);
+    if (!saved || saved.p !== location.pathname || Date.now() - saved.t > 30000) return;
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    document.documentElement.classList.add('kept-scroll');
+    function go() { window.scrollTo({ top: saved.y, left: 0, behavior: 'instant' }); }   // no visible scroll animation
+    go();
+    document.addEventListener('DOMContentLoaded', go);
+    window.addEventListener('load', function () { go(); requestAnimationFrame(go); setTimeout(go, 60); });
+  })();
+  </script>
   <main>
     {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
     {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+    {% for o in offers_accepted or [] %}<div class="flash ok" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <span>🎉 <a href="/applications/{{ o.application_id }}#offer"><b>{{ o.name }}</b></a> has accepted the offer letter ({{ o.title }}, {{ (o.accepted_at or '')[:16] }}).</span>
+      {% if user.role in ('HR','RECRUITER','ADMIN') %}<form method="post" action="/offers/{{ o.id }}/seen"><button class="btn sm">Noted</button></form>{% endif %}</div>{% endfor %}
     {% block content %}{% endblock %}
   </main>
 </div>

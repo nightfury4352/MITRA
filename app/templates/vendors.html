@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Vendors{% endblock %}
+{% block content %}
+<div class="head"><div><h1 style="font-size:22px">🤝 Vendors</h1>
+  <div class="sub">Recruitment agencies who submit candidates through the vendor portal. They sign in at <code>{{ portal_url }}</code> and see only jobs whose JRF sourcing is <b>Vendor</b>, and only their own candidates.</div></div></div>
+
+<div class="card">
+  <h2 style="font-size:17px">Add a vendor</h2>
+  <form method="post" action="/settings/vendors">
+    <input type="hidden" name="back" value="/vendors">
+    <div class="row3">
+      <div><label class="f">Agency name *</label><input type="text" name="agency" required placeholder="e.g. Acme Staffing"></div>
+      <div><label class="f">Contact person</label><input type="text" name="contact_name"></div>
+      <div><label class="f">Contact email *</label><input type="email" name="email" required placeholder="the welcome email goes here"></div>
+    </div>
+    <div class="row3">
+      <div><label class="f">User name *</label><input type="text" name="username" required placeholder="e.g. acme"></div>
+      <div><label class="f">Password *</label><input type="text" name="password" autocomplete="new-password" placeholder="8+ characters for use over the internet"></div>
+      <div><label class="chk" style="margin-top:28px"><input type="checkbox" name="send_mail" value="1" checked> Email the vendor their sign-in (Power Automate)</label></div>
+    </div>
+    <div class="btns" style="margin-top:10px"><button class="btn primary">Create vendor</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="font-size:17px">Vendor accounts</h2>
+  {% if vendor_accounts %}<div style="overflow-x:auto"><table><tr><th>Agency</th><th>User name</th><th>Contact</th><th>Candidates sent</th><th>Last sign-in</th><th></th></tr>
+  {% for va in vendor_accounts %}<tr {% if not va.active %}style="opacity:.55"{% endif %}>
+    <td><b>{{ va.agency }}</b>{% if not va.active %} <span class="badge b-bad">disabled</span>{% endif %}</td><td>{{ va.username }}</td>
+    <td class="small">{{ va.contact_name or '' }}<div class="muted">{{ va.email or '' }}</div></td><td>{{ va.submitted }}</td>
+    <td class="small muted">{{ (va.last_login_at or '—')[:16] }}</td>
+    <td><form method="post" action="/settings/vendors" class="btns" style="margin:0;flex-wrap:nowrap"><input type="hidden" name="vid" value="{{ va.id }}"><input type="hidden" name="back" value="/vendors">
+      {% if va.email %}<button class="btn sm" name="action" value="mail" title="Email the sign-in page and user name again">✉️ Resend</button>{% endif %}
+      <button class="btn sm {{ 'bad' if va.active else '' }}" name="action" value="{{ 'disable' if va.active else 'enable' }}">{{ 'Disable' if va.active else 'Enable' }}</button></form></td></tr>{% endfor %}</table></div>
+  {% else %}<div class="muted">No vendors yet.</div>{% endif %}
+  <details style="margin-top:12px"><summary class="small"><b>Change a vendor's password or details</b> (type the existing user name)</summary>
+    <form method="post" action="/settings/vendors"><input type="hidden" name="back" value="/vendors">
+      <div class="row3"><div><label class="f">User name</label><input type="text" name="username" required></div>
+        <div><label class="f">Agency name</label><input type="text" name="agency" required></div>
+        <div><label class="f">New password</label><input type="text" name="password" placeholder="blank = unchanged"></div></div>
+      <div class="row3"><div><label class="f">Contact person</label><input type="text" name="contact_name"></div>
+        <div><label class="f">Contact email</label><input type="email" name="email"></div>
+        <div><label class="chk" style="margin-top:28px"><input type="checkbox" name="send_mail" value="1"> Email them the new sign-in</label></div></div>
+      <div class="btns" style="margin-top:10px"><button class="btn">Save</button></div></form></details>
+</div>
+{% endblock %}

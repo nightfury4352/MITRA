@@ -4,12 +4,14 @@
 {% block head %}{% if d.k.in_ranking %}<meta http-equiv="refresh" content="20">{% endif %}{% endblock %}
 {% block content %}
 {% set k = d.k %}
+{% include "_mydesk.html" %}
+{% if desk.full %}
 <div class="head">
-  <div><h1>📊 Hiring dashboard</h1>
+  <div><h1 style="font-size:20px">📊 Hiring at a glance</h1>
   <div class="sub">Hi {{ user.name.split(' (')[0] }} — here's your recruiting at a glance{% if k.in_ranking %} · <span class="live">AI is ranking {{ k.in_ranking }} applicant(s)</span>{% endif %}</div></div>
   <div class="btns">
     <a class="btn" href="/tracker">⭐ Candidate tracker</a>
-    <a class="btn primary" href="/jobs">💼 Jobs & ranking</a>
+    <a class="btn primary" href="/jobs">💼 Job posts</a>
   </div>
 </div>
 
@@ -97,7 +99,7 @@
   {% else %}<div class="empty">No open jobs yet.</div>{% endif %}
 </div>
 
-<div class="grid g3">
+<div class="grid" style="grid-template-columns:1fr 1fr">
   <div class="card">
     <div class="chart-title"><h2>⭐ Act on these</h2><a class="small" href="/tracker">tracker →</a></div>
     {% for m in d.to_act %}
@@ -115,14 +117,8 @@
       <div class="small muted">{{ i.scheduled_at }} · R{{ i.round }} · {{ i.title }}</div></div>
     {% else %}<div class="muted small">Nothing scheduled.</div>{% endfor %}
   </div>
-  <div class="card">
-    <div class="chart-title"><h2>✅ Waiting for you</h2><a class="small" href="/approvals">all →</a></div>
-    {% for a in my_approvals %}
-    <div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="{{ a.link }}">{{ a.title }}</a>
-      <div class="small muted">{{ APPROVAL_LABELS[a.entity_type] }} · level {{ a.level }}</div></div>
-    {% else %}<div class="muted small">Nothing needs your approval. 🎉</div>{% endfor %}
-  </div>
 </div>
 
 <details class="card"><summary>Recent activity</summary><div style="margin-top:10px">{{ activity_list(activity) }}</div></details>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status %}
+{% block title %}RFA — {{ a.name }}{% endblock %}
+{% block content %}
+{% set c = p.candidate %}
+<a href="/applications/{{ a.id }}" class="small">← {{ a.name }}</a>
+<h1>📝 RFA — Request for Approval: {{ a.name }}</h1>
+<div class="sub">{{ a.job_title }} · stage {{ status(a.stage) }} · {{ passed }}/3 interview rounds passed · approvals HR → Finance → CEO (portal or Teams)</div>
+
+<div class="grid g2">
+  <div class="card"><h2>Candidate</h2>
+    <div class="kv small">
+      <div>Name</div><div><b>{{ c.name }}</b></div>
+      <div>Email / phone</div><div>{{ c.email or '-' }} · {{ c.phone or '-' }}</div>
+      <div>Current role</div><div>{{ c.current_title or '-' }}{% if c.current_company %} @ {{ c.current_company }}{% endif %}</div>
+      <div>Experience</div><div>{{ c.total_exp ~ ' yrs' if c.total_exp is not none else '-' }}</div>
+      <div>Location / preferred</div><div>{{ c.location or '-' }} / {{ c.preferred_location or '-' }}</div>
+      <div>Notice period</div><div>{{ (c.notice_period_days ~ ' days') if c.notice_period_days is not none else '-' }}</div>
+      <div>Availability</div><div>{{ c.availability or '-' }}</div>
+    </div>
+  </div>
+  <div class="card"><h2>Salary</h2>
+    <div class="kv small">
+      <div>Current CTC</div><div><b>{{ p.ctc.current if p.ctc and p.ctc.current else '-' }}</b></div>
+      <div>Expected CTC</div><div><b>{{ p.ctc.expected if p.ctc and p.ctc.expected else '-' }}</b></div>
+      <div>Agreed in HR discussion</div><div><b>{{ a.hr_ctc or '-' }}</b></div>
+    </div>
+    <h3 style="margin-top:12px">AI match</h3>
+    <div class="kv small">
+      <div>Score</div><div>{{ p.ranking.score if p.ranking.score is not none else '-' }} {% if p.ranking.recommendation %}({{ p.ranking.recommendation|replace('_',' ') }}){% endif %}</div>
+      <div>Strengths</div><div>{{ p.ranking.matched_skills|join(', ') or '-' }}</div>
+      <div>Gaps</div><div>{{ p.ranking.missing_skills|join(', ') or '-' }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="card"><h2>Interview feedback — all rounds</h2>
+  <table class="docs small">
+    <tr><th>Round</th><th>When</th><th>Panel</th><th>Result</th><th>Recommendation</th><th>Overall</th><th>Technical</th><th>Communication</th><th>Culture</th><th>Strengths / concerns / notes</th><th>By</th></tr>
+    {% for iv in interviews %}<tr><td><b>R{{ iv.round }}</b></td><td>{{ (iv.scheduled_at or '')[:16] }}</td><td>{{ iv.panel_names or '-' }}</td>
+      <td>{{ status(iv.result) }}</td><td>{{ recommendations.get(iv.recommendation, '-') if iv.recommendation else '-' }}</td>
+      <td><b>{{ iv.rating or '-' }}</b>/5</td><td>{{ iv.technical_rating or '-' }}</td><td>{{ iv.communication_rating or '-' }}</td><td>{{ iv.culture_rating or '-' }}</td>
+      <td>{% if iv.strengths %}👍 {{ iv.strengths }}<br>{% endif %}{% if iv.concerns %}⚠️ {{ iv.concerns }}<br>{% endif %}<span class="muted">{{ iv.feedback or '' }}</span></td>
+      <td class="muted">{{ iv.feedback_by or '-' }}</td></tr>
+    {% else %}<tr><td colspan="11" class="muted">No interviews yet.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="grid g2">
+  <div class="card"><h2>Documents</h2>
+    <div class="small">{{ doc_sum.verified }}/{{ doc_sum.total }} verified{% if doc_sum.missing %} · missing: {{ doc_sum.missing|join(', ') }}{% endif %}{% if doc_sum.to_verify %} · to verify: {{ doc_sum.to_verify|join(', ') }}{% endif %}</div>
+  </div>
+  <div class="card"><h2>HR discussion</h2>
+    <div class="small" style="white-space:pre-wrap">{{ a.hr_discussion_notes or 'No notes yet.' }}</div>
+  </div>
+</div>
+
+{% macro rfa_grid(editable) %}
+  {% for sec, fields in rf.SECTIONS %}
+  <h3 style="margin:14px 0 6px">{{ sec }}</h3>
+  <div class="row3">
+  {% for key, label, kind, options, money in fields %}
+    {% if not money or show_money %}
+    <div {% if kind == 'textarea' %}style="grid-column:1/-1"{% endif %}>
+      <label class="f">{{ label }}</label>
+      {% if not editable %}<div class="small" style="white-space:pre-wrap;padding:6px 0">{{ rv.get(key) or '-' }}</div>
+      {% elif kind == 'select' %}<select name="{{ key }}">{% for o in options %}<option value="{{ o }}" {% if rv.get(key) == o %}selected{% endif %}>{{ o or '—' }}</option>{% endfor %}</select>
+      {% elif kind == 'textarea' %}<textarea name="{{ key }}" rows="8">{{ rv.get(key) or suggested }}</textarea>
+      {% else %}<input type="{{ 'date' if kind == 'date' else 'text' }}" name="{{ key }}" value="{{ rv.get(key) or '' }}" {% if key in ('budget_utilised_pct','hike_pct') %}placeholder="worked out on save"{% endif %}>{% endif %}
+    </div>
+    {% endif %}
+  {% endfor %}
+  </div>
+  {% endfor %}
+{% endmacro %}
+
+<div class="card" id="raise"><h2>📋 RFA form <span class="small muted">(company format: "RFA - format")</span></h2>
+  {% if rfa_chain %}<div class="small" style="margin-bottom:8px">Approvals: {% for c in rfa_chain %}<b>{{ c.approver_role }}</b> {{ status(c.status) }}{% if c.decided_by %} by {{ c.decided_by }} {{ (c.decided_at or '')[:16] }}{% endif %}{% if not loop.last %} → {% endif %}{% endfor %}</div>{% endif %}
+  {% if rfa.edited_by %}<p class="small muted">Last edited during approval by {{ rfa.edited_by }} on {{ (rfa.edited_at or '')[:16] }} (every change is in the history).</p>{% endif %}
+
+  {% if chain_open and approver_edit %}
+  <div class="tip" style="margin-bottom:10px">✏️ You are an approver of this RFA — you can edit every field. Changes are logged and the approval continues with the new details.</div>
+  <form method="post" action="/applications/{{ a.id }}/rfa/save">
+    {{ rfa_grid(True) }}
+    <button class="btn primary" style="margin-top:12px">💾 Save changes</button>
+  </form>
+  {% elif chain_open %}
+    <p class="small">The RFA is waiting for approval (HR head → Finance head → CEO).</p>
+    {{ rfa_grid(False) }}
+  {% elif not hr_like %}
+    {{ rfa_grid(False) }}
+  {% else %}
+  <form method="post" action="/applications/{{ a.id }}/rfa">
+    <input type="hidden" name="from_form" value="1">
+    {{ rfa_grid(True) }}
+    {% if can_raise and (a.stage != 'hr_discussion' or not doc_sum.all_verified) %}
+    <label class="small" style="display:block;margin-top:8px"><input type="checkbox" name="docs_later" value="1">
+      Documents / HR discussion to follow — raise the RFA now (HR only; recorded in the history)</label>{% endif %}
+    <div class="btns" style="margin-top:12px">
+      <button class="btn" formaction="/applications/{{ a.id }}/rfa/save">💾 Save draft</button>
+      {% if can_raise %}<button class="btn primary" onclick="return confirm('Raise this RFA? HR head, Finance head and CEO will be asked to approve it, in that order.')">✅ Raise RFA (HR → Finance → CEO)</button>
+      {% else %}<span class="small muted">🔒 Raise is possible once the candidate is in "HR discussion & documents" (after round 1, 2 or 3 with “Proceed”). Now: {{ passed }} round(s) passed.</span>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

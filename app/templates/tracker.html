@@ -26,7 +26,7 @@
       {% set late = (r.stage == 'contacted' and r.days >= 3) or (r.stage in ('shortlisted','responded') and r.days >= 2) %}
       <div class="next {{ 'late' if late }}">→ {{ r.next_step }}{% if r.days %} · {{ r.days }}d{% endif %}</div>
       {% if r.next_interview %}<div class="meta">📅 {{ r.next_interview }}</div>{% endif %}
-      {% if user.role in ('HR','RECRUITER','ADMIN') %}
+      {% if has_role(user, 'HR','RECRUITER','ADMIN') %}
       <div class="acts">
         {% if r.stage in ('new','ranked') %}
           <form method="post" action="/applications/{{ r.id }}/move"><input type="hidden" name="stage" value="shortlisted"><button class="btn sm good">✓ Shortlist</button></form>

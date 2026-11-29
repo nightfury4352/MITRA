@@ -13,8 +13,10 @@
   </div>
   <label class="f">Must-have skills</label><input type="text" name="must_have_skills" value="{{ job.must_have_skills or '' if job else '' }}">
   <label class="f">Nice-to-have skills</label><input type="text" name="nice_to_have_skills" value="{{ job.nice_to_have_skills or '' if job else '' }}">
-  <label class="f">Job description</label><textarea name="jd_text" style="min-height:280px">{{ job.jd_text or '' if job else '' }}</textarea>
+  {% from "_jd_helper.html" import jd_field, jd_script %}
+  {{ jd_field(job.jd_text if job else '') }}
   {% if job %}<label class="f">Status</label><select name="status" style="max-width:200px">
     {% for v in ['open','on_hold','closed'] %}<option {% if job.status == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>{% endif %}
   <div class="btns" style="margin-top:14px"><button class="btn primary">{{ 'Save changes' if job else 'Create job' }}</button></div>
 </form>
+{{ jd_script() }}

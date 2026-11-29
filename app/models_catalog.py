@@ -23,7 +23,6 @@ MODELS = [
 ]
 
 DEFAULT_MODEL = "claude-haiku-5-5"          # smallest credit consumption
-DEFAULT_SEARCH_MODEL = "claude-sonnet-5-5"  # cheapest model confirmed for the web search tool
 
 _BY_ID = {m[0]: m for m in MODELS}
 
@@ -39,10 +38,6 @@ def info(model_id):
 
 def choices():
     return [info(m[0]) for m in MODELS]
-
-
-def search_choices():
-    return [c for c in choices() if c["web_search"]]
 
 
 def price(model_id, prompt_tokens=0):

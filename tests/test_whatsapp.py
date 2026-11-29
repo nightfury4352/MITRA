@@ -46,6 +46,8 @@ def claude_answer(content):
         out.update(intent="unclear", reply="Sorry, could you say that again?")
     elif "office" in last:
         out.update(intent="question", answerable=False, reply="Probably Bangalore")  # must NOT be sent
+    elif "Saturday evening" in last:   # the AI even tries to agree — the bot must not send that
+        out.update(intent="other_time", reply="Sure, Saturday 7 pm works, I'll book it.")
     elif "role about" in last:
         out.update(intent="question", answerable=True, reply="You'd build Python APIs with FastAPI for our platform.")
     return out
@@ -109,7 +111,8 @@ with TestClient(app) as c:
     db.set_setting("anthropic_api_key", "sk-ant-test-WA00")
     db.set_setting("company_name", "Example Co")
     assert db.get_setting("whatsapp_message_mode") == "text", "owner's default: plain text"
-    db.set_setting("whatsapp_message_mode", "template")  # this file tests the template mode (text mode: test_whatsapp_textmode.py)
+    db.set_setting("whatsapp_message_mode", "template")
+    db.set_setting("wa_slot_mode", "book")  # this file tests the bot booking the interview itself (prefer mode: test_hiring_flow_27nov.py)  # this file tests the template mode (text mode: test_whatsapp_textmode.py)
     for k, v in {"whatsapp_phone_number_id": "PNID1", "whatsapp_access_token": "TEST-TOKEN-NOT-REAL",
                  "whatsapp_app_secret": SECRET, "whatsapp_verify_token": "verify-me"}.items():
         db.set_setting(k, v)
@@ -226,6 +229,13 @@ with TestClient(app) as c:
     assert conv["state"] == "offering_slots" and len(slots) == 3, dict(conv)
     assert all(datetime.strptime(s, "%Y-%m-%d %H:%M").strftime("%a") in ("Mon", "Tue", "Wed", "Thu", "Fri") for s in slots)
     assert "Reply with the number" in texts(fake)[-1]
+    # owner (27 Nov 2026): only the slots configured on the Agent page — never another time
+    inbound(c, "Can we do Saturday evening instead?")
+    last_msg = texts(fake)[-1]
+    assert last_msg.startswith("Sorry, these are the only interview times available") and "Saturday 7 pm" not in last_msg, last_msg
+    assert all(whatsapp._slot_label(s) in last_msg for s in slots), (last_msg, slots)
+    assert whatsapp.conversation(aid)["mode"] == "bot" and json.loads(whatsapp.conversation(aid)["pending_slots"]) == slots
+    assert not db.one("SELECT 1 FROM interviews WHERE application_id=? AND result='scheduled'", (aid,))
     n_claude = len(claude_calls)
     inbound(c, "2")
     iv = db.one("SELECT * FROM interviews WHERE application_id=? AND result='scheduled'", (aid,))
@@ -248,7 +258,7 @@ with TestClient(app) as c:
     db.execute("UPDATE wa_conversations SET last_outbound_at=? WHERE application_id=?",
                ((datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S"), aid))
     agent.run_once()
-    assert "we still need" in texts(fake)[-1] and "PAN card" in texts(fake)[-1], texts(fake)[-1]
+    assert "please share these documents" in texts(fake)[-1] and "PAN card" in texts(fake)[-1], texts(fake)[-1]
     inbound(c, doc=True)
     wm = db.one("SELECT * FROM wa_messages WHERE application_id=? AND kind='document'", (aid,))
     assert wm["media_path"] and os.path.exists(wm["media_path"]) and wm["media_path"].startswith(whatsapp.MEDIA_DIR)

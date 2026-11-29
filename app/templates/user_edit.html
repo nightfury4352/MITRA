@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ u.name }}{% endblock %}
+{% block content %}
+<style>
+  .perm{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line,#e3e9f2);border-radius:10px}
+  .perm small{display:block;color:var(--muted,#5b6b82)}
+  .perm .def{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:6px}
+  .def.on{background:#e3f6ec;color:#12925a}.def.off{background:#eef2f8;color:#5b6b82}
+  .roles{display:flex;gap:8px;flex-wrap:wrap}
+  .roles label{display:flex;gap:6px;align-items:center;border:1px solid var(--line,#e3e9f2);border-radius:999px;padding:5px 12px;font-size:13px}
+</style>
+<p class="small"><a href="/settings?tab=users">← Users & roles</a></p>
+<h1 style="font-size:22px">👤 {{ u.name }}</h1>
+<div class="sub">{{ u.email or 'no email' }} · signed in as <b>{{ u.username or 'no sign-in yet' }}</b>{% if u.last_login_at %} · last sign-in {{ u.last_login_at[:16] }}{% endif %}</div>
+
+<form method="post" action="/settings/users/{{ u.id }}/edit" class="card" style="max-width:860px">
+  <h2 style="font-size:17px">Who they are</h2>
+  <div class="row3">
+    <div><label class="f">Name</label><input type="text" name="name" value="{{ u.name }}" required></div>
+    <div><label class="f">Work email (Teams / Outlook)</label><input type="email" name="email" value="{{ u.email or '' }}"></div>
+    <div><label class="f">Status</label><select name="active"><option value="1" {% if u.active != 0 %}selected{% endif %}>Active</option><option value="0" {% if u.active == 0 %}selected{% endif %}>Inactive (can't sign in)</option></select></div>
+  </div>
+
+  <h2 style="font-size:17px;margin-top:18px">Role</h2>
+  <div class="row3">
+    <div><label class="f">Main role</label><select name="role">{% for r in roles %}<option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ ROLE_LABELS.get(r, r) }}</option>{% endfor %}</select></div>
+    <div><label class="f">Departments (blank = all)</label><input type="text" name="departments" value="{{ u.departments or '' }}" placeholder="Technology, Digital Channels"></div>
+    <div><label class="f">Approval limit (LPA, Finance)</label><input type="text" name="approval_limit_lpa" value="{{ ('%g'|format(u.approval_limit_lpa)) if u.approval_limit_lpa else '' }}"></div>
+  </div>
+  <label class="f">Also acts as <span class="small muted">— extra roles open those pages and buttons too (e.g. a Finance head who also raises JRFs as a HOD)</span></label>
+  <div class="roles">{% for r in roles if r != 'ADMIN' %}<label><input type="checkbox" name="extra_roles" value="{{ r }}" {% if r in extra %}checked{% endif %}> {{ ROLE_LABELS.get(r, r) }}</label>{% endfor %}</div>
+  <p class="small muted" style="margin:8px 0 0">Approvals: the person approves a JRF / RFA level only when they are named for it in <a href="/settings?tab=users#approvers">Settings → Approvers</a> (or nobody is named and their role matches).</p>
+
+  <h2 style="font-size:17px;margin-top:18px">What they can do</h2>
+  <p class="small muted" style="margin-top:0">Ticked = allowed. The badge shows what their roles give by default; untick to take a right away, tick to add one. Admin can always do everything.</p>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+    {% for k, lab, note, on_default in perms %}
+    <label class="perm"><input type="checkbox" name="perm" value="{{ k }}" {% if k in effective %}checked{% endif %} {% if u.role == 'ADMIN' %}disabled{% endif %}>
+      <span><b>{{ lab }}</b><span class="def {{ 'on' if on_default else 'off' }}">{{ 'role default' if on_default else 'not in role' }}</span>{% if note %}<small>{{ note }}</small>{% endif %}</span></label>
+    {% endfor %}
+  </div>
+
+  <h2 style="font-size:17px;margin-top:18px">Sign-in</h2>
+  <div class="row3">
+    <div><label class="f">User name</label><input type="text" name="username" value="{{ u.username or '' }}"></div>
+    <div><label class="f">New password</label><input type="password" name="password" autocomplete="new-password" placeholder="unchanged"></div>
+    <div><label class="chk" style="margin-top:28px"><input type="checkbox" name="send_mail" value="1"> Email them their sign-in (Power Automate)</label></div>
+  </div>
+  <div class="btns" style="margin-top:16px"><button class="btn primary">Save</button><a class="btn" href="/settings?tab=users">Cancel</a></div>
+</form>
+{% endblock %}

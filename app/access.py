@@ -26,9 +26,8 @@ ALL = set(ROLES)
 PERMISSIONS = {
     "briefing": ("Briefing — “what's on my plate”", ALL, "HOD: own departments · Panel: own interviews"),
     "view_pipeline": ("See jobs and candidates", {"HOD", "RECRUITER", "HR", "FINANCE", "CEO", "ADMIN"}, "HOD: own departments"),
-    "raise_requisition": ("Raise a requisition", {"HOD", "HR", "ADMIN"}, ""),
+    "raise_requisition": ("Raise a requisition / JRF", {"HR", "ADMIN"}, "owner 29 Nov 2026: JRFs are raised by HR only"),
     "publish_job": ("Publish a job (LinkedIn post + review)", {"HR", "ADMIN"}, ""),
-    "source_candidates": ("Find candidates online", {"RECRUITER", "HR", "ADMIN"}, ""),
     "reach_out": ("Reach out to candidates (single or bulk)", {"RECRUITER", "HR", "ADMIN"}, ""),
     "chase_no_reply": ("Chase candidates who haven't replied", {"RECRUITER", "HR", "ADMIN"}, ""),
     "schedule_interviews": ("Schedule interviews", {"RECRUITER", "HR", "ADMIN"}, ""),
@@ -46,7 +45,8 @@ COLUMNS = ["name", "email", "entra_object_id", "role", "departments", "approval_
 
 USER_COLUMNS = {"entra_id": "TEXT", "departments": "TEXT", "approval_limit_lpa": "REAL", "can_see_ctc": "INTEGER",
                 "extra_permissions": "TEXT", "removed_permissions": "TEXT", "backup_email": "TEXT",
-                "active": "INTEGER DEFAULT 1", "updated_at": "TEXT"}
+                "active": "INTEGER DEFAULT 1", "updated_at": "TEXT",
+                "extra_roles": "TEXT"}   # owner 29 Nov 2026: e.g. Finance head who also raises JRFs as a HOD
 
 
 def init():
@@ -62,12 +62,25 @@ def _list(text):
     return [x.strip() for x in re.split(r"[,;\n]+", text or "") if x.strip()]
 
 
+def roles_of(u):
+    """The person's main role plus the extra roles Admin gave them (Settings → Users → Edit)."""
+    if not u:
+        return set()
+    return {u["role"]} | {r for r in _list(u.get("extra_roles")) if r in ROLES}
+
+
+def role_defaults(roles):
+    if "ADMIN" in roles:
+        return set(PERMISSIONS)
+    return {k for k, (_, rs, _) in PERMISSIONS.items() if rs & set(roles)}
+
+
 def permissions(u):
     if not u or not is_active(u):
         return set()
-    if u["role"] == "ADMIN":
+    if "ADMIN" in roles_of(u):
         return set(PERMISSIONS)
-    perms = {k for k, (_, roles, _) in PERMISSIONS.items() if u["role"] in roles}
+    perms = role_defaults(roles_of(u))
     perms |= {p for p in _list(u.get("extra_permissions")) if p in PERMISSIONS}
     perms -= set(_list(u.get("removed_permissions")))
     if u.get("can_see_ctc") is not None:
@@ -135,8 +148,83 @@ def find_identity(email, entra_id=None):
     return u, None
 
 
+HEAD_ROLES = ("HR", "FINANCE", "CEO")   # Settings → Users & roles → Approvers: one named head per approval level
+
+
+def head(role):
+    """Email of the approver chosen for this level in Settings ('' = everyone holding the role approves)."""
+    return (db.get_setting(f"approver_head_{role}") or "").strip().lower() if role in HEAD_ROLES else ""
+
+
+def head_user(role):
+    h = head(role)
+    return db.one("SELECT * FROM users WHERE lower(email)=?", (h,)) if h else None
+
+
+def may_decide_as_head(role, email):
+    """True when `email` is the chosen head of this level or that head's backup."""
+    h, email = head(role), (email or "").strip().lower()
+    if not h or not email:
+        return False
+    if email == h:
+        return True
+    u = head_user(role)
+    return bool(u and (u.get("backup_email") or "").strip().lower() == email)
+
+
+def head_roles(email):
+    """The approval levels this person heads (or covers as backup)."""
+    return [r for r in HEAD_ROLES if may_decide_as_head(r, email)]
+
+
+def heads():
+    """Rows for the Settings box."""
+    out = []
+    for r in HEAD_ROLES:
+        u = head_user(r)
+        out.append({"role": r, "email": head(r), "name": (u or {}).get("name") or "",
+                    "backup": (u or {}).get("backup_email") or "", "missing": bool(head(r)) and not is_active(u)})
+    return out
+
+
+def set_heads(rows, actor):
+    """rows: {role: (name, email, backup)}. A new email becomes a MITRA user with that role; '' clears the level's head
+    (then every active holder of the role approves, as before)."""
+    changed = []
+    for role, (name, email, backup) in rows.items():
+        if role not in HEAD_ROLES:
+            continue
+        name, email, backup = (name or "").strip(), (email or "").strip().lower(), (backup or "").strip().lower()
+        if email and not EMAIL_OK.match(email):
+            raise ValueError(f"{role}: '{email}' is not an email address.")
+        if backup and not EMAIL_OK.match(backup):
+            raise ValueError(f"{role}: backup '{backup}' is not an email address.")
+        if email:
+            u = db.one("SELECT * FROM users WHERE lower(email)=?", (email,))
+            if u:
+                db.update("users", u["id"], {"name": name or u["name"], "backup_email": backup or None, "active": 1,
+                                             "updated_at": db.now()})
+            else:
+                db.insert("users", {"name": name or email.split("@")[0], "email": email, "role": role,
+                                    "backup_email": backup or None, "active": 1, "updated_at": db.now()})
+        if head(role) != email:
+            changed.append(f"{role}: {email or '(everyone with the role)'}")
+        db.set_setting(f"approver_head_{role}", email)
+    if changed:
+        db.log("system", 0, "approver_heads_changed", "; ".join(changed), actor)
+    return changed
+
+
+EMAIL_OK = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 def approvers(role):
-    """Active people who hold an approval role, with their backups (for Teams notices)."""
+    """Who gets this level's approval requests (Teams / email): the head chosen in Settings when set, otherwise every
+    active person holding the role — with their backups."""
+    hu = head_user(role)
+    if hu and is_active(hu):
+        return [{"name": hu["name"], "email": hu["email"], "entra_id": hu.get("entra_id"),
+                 "backup_email": hu.get("backup_email"), "approval_limit_lpa": hu.get("approval_limit_lpa")}]
     out = []
     for u in db.query("SELECT * FROM users WHERE role=? ORDER BY id", (role,)):
         if is_active(u) and can(u, "decide_approval"):

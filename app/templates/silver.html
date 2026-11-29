@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Silver medalists{% endblock %}
+{% block content %}
+<h1>🥈 Silver medalists for {{ job.title }}</h1>
+<p class="muted small">People who reached the interviews (or scored 75+) for another job but were not hired — matched on this
+job's must-have skills. Adding them makes them applicants here (ranked as usual). <b>Nothing is sent to them.</b>
+<a href="/jobs/{{ job.id }}">← back to the job</a></p>
+<form class="card" method="post" action="/jobs/{{ job.id }}/silver">
+{% if rows %}<table><tr><th></th><th>Candidate</th><th>Earlier job</th><th>Reached</th><th>AI score</th><th>Matched skills</th></tr>
+{% for r in rows %}<tr><td><input type="checkbox" name="candidate_id" value="{{ r.candidate_id }}"></td>
+<td><a href="/applications/{{ r.from_application_id }}">{{ r.name }}</a><div class="small muted">{{ r.current_title or '' }}{% if r.total_exp %} · {{ r.total_exp }} yrs{% endif %}</div></td>
+<td>{{ r.from_job }}<div class="small muted">{{ r.outcome|replace('_',' ') }}</div></td><td>{{ r.reached }}</td>
+<td>{{ '%.0f'|format(r.ai_score) if r.ai_score is not none else '-' }}</td>
+<td class="small">{{ r.matched|join(', ') or '-' }} <span class="muted">({{ r.matched|length }}/{{ r.must_total }})</span>{% if r.title_match %} · similar title{% endif %}</td></tr>{% endfor %}</table>
+<button class="btn primary" style="margin-top:12px">Add ticked candidates to this job</button>
+{% else %}<div class="empty">No silver medalists match this job yet.</div>{% endif %}
+</form>
+{% endblock %}

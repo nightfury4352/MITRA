@@ -2,34 +2,60 @@
 {% from "_macros.html" import status %}
 {% block title %}Approvals{% endblock %}
 {% block content %}
-<h1>Approvals</h1>
-<div class="sub">Items waiting for <b>{{ ROLE_LABELS.get(user.role) }}</b>{% if user.role == 'ADMIN' %} (admin sees everything){% endif %}. Switch role at the top-left to act as another approver.</div>
-{% for a in mine %}
-<div class="card">
-  <div class="head" style="margin-bottom:8px">
-    <div><span class="badge b-brand">{{ APPROVAL_LABELS[a.entity_type] }}</span> <span class="small muted">level {{ a.level }} · {{ ROLE_LABELS.get(a.approver_role) }}</span>
-    <h2 style="margin-top:6px"><a href="{{ a.link }}">{{ a.title }}</a></h2></div>
-  </div>
-  <div class="kv small" style="margin-bottom:12px">{% for k,v in a.details %}<div>{{ k }}</div><div style="white-space:pre-wrap">{{ v if v is not none else '-' }}</div>{% endfor %}</div>
-  <form method="post" action="/approvals/{{ a.id }}/decide" class="btns">
-    <input type="text" name="comments" placeholder="Comments (optional)" style="flex:1;min-width:240px">
-    <button class="btn good" name="decision" value="approve">Approve</button>
-    <button class="btn bad" name="decision" value="reject">Reject</button>
-    <a class="btn" href="{{ a.link }}">Open</a>
-  </form>
-</div>
-{% else %}<div class="card empty">🎉 Nothing waiting for you.</div>{% endfor %}
+<style>
+  .apills{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+  .apill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1px solid var(--line,#e3e9f2);background:#fff;color:inherit;text-decoration:none;font-weight:600;font-size:13px}
+  .apill:hover{border-color:#1f6fff;text-decoration:none}
+  .apill.on{background:#0b1f45;color:#fff;border-color:#0b1f45}
+  .apill .c{background:#1f6fff;color:#fff;border-radius:999px;padding:0 7px;font-size:11px}
+  .apill.on .c{background:#16c1e8}
+  .tgroup{background:#fff;border:1px solid var(--line,#e3e9f2);border-radius:12px;margin-bottom:12px;overflow:hidden}
+  .tgroup > h2{font-size:14px;margin:0;padding:9px 14px;background:#f6f9ff;border-bottom:1px solid var(--line,#e3e9f2);display:flex;gap:8px;align-items:center}
+  .arow{display:grid;grid-template-columns:minmax(220px,1.4fr) minmax(200px,1fr) auto;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid var(--line,#eef2f8);font-size:13.5px}
+  .arow:first-of-type{border-top:0}
+  .arow:target{background:#f3f7ff}
+  .arow .meta{color:var(--muted,#5b6b82);font-size:12px}
+  .arow input[type=text]{padding:6px 9px;font-size:13px;min-width:0;width:100%}
+  .arow .btns{gap:6px;flex-wrap:nowrap}
+  .arow details{grid-column:1 / -1;font-size:12.5px}
+  .arow summary{cursor:pointer;color:#1f6fff;font-weight:600;font-size:12px}
+  @media (max-width:900px){.arow{grid-template-columns:1fr}}
+</style>
+<h1 style="font-size:22px">✅ Approvals</h1>
+<div class="sub">Grouped by type. Pick a type to see only those.{% if user.role == 'ADMIN' %} As Admin you see every level.{% endif %}</div>
 
-<div class="card"><h2>All pending — who needs to approve</h2>
+<div class="apills">
+  <a class="apill {{ 'on' if not f_type }}" href="/approvals">All <span class="c">{{ counts.values()|sum }}</span></a>
+  {% for t in types %}<a class="apill {{ 'on' if f_type == t }}" href="/approvals?type={{ t }}">{{ type_icon.get(t, '✅') }} {{ APPROVAL_LABELS.get(t, t) }} <span class="c">{{ counts[t] }}</span></a>{% endfor %}
+</div>
+
+{% for t, items in groups %}
+<section class="tgroup">
+  <h2>{{ type_icon.get(t, '✅') }} {{ APPROVAL_LABELS.get(t, t) }} <span class="badge b-brand">{{ items|length }}</span></h2>
+  {% for a in items %}
+  <form class="arow" id="a{{ a.id }}" method="post" action="/approvals/{{ a.id }}/decide">
+    <div><a href="{{ a.link }}"><b>{{ a.title }}</b></a>
+      <div class="meta">Level {{ a.level }} · {{ ROLE_LABELS.get(a.approver_role) }} · since {{ (a.pending_since or a.created_at or '')[:16] }}</div></div>
+    <input type="text" name="comments" placeholder="Comment (optional)">
+    <div class="btns"><button class="btn sm good" name="decision" value="approve">Approve</button>
+      <button class="btn sm bad" name="decision" value="reject">Reject</button>
+      <a class="btn sm" href="{{ a.link }}" title="Open the full page">Open</a></div>
+    {% if a.details %}<details><summary>Details ({{ a.details|length }})</summary>
+      <div class="kv small" style="margin-top:6px">{% for k,v in a.details %}<div>{{ k }}</div><div style="white-space:pre-wrap">{{ v if v is not none else '-' }}</div>{% endfor %}</div></details>{% endif %}
+  </form>{% endfor %}
+</section>
+{% else %}<div class="card empty">🎉 Nothing{{ (' of this type') if f_type else '' }} waiting for you.</div>{% endfor %}
+
+<div class="card"><h2>All pending{{ (' — ' ~ APPROVAL_LABELS.get(f_type, f_type)) if f_type else '' }} — who needs to approve</h2>
 {% if all_pending %}<div style="overflow-x:auto"><table><tr><th>Item</th><th>Type</th><th>Chain</th><th>Waiting for</th><th>Since</th></tr>
-{% for p in all_pending %}<tr><td><a href="{{ p.link }}">{{ p.title }}</a></td><td class="small">{{ APPROVAL_LABELS[p.entity_type] }}</td>
+{% for p in all_pending|sort(attribute='entity_type') %}<tr><td><a href="{{ p.link }}">{{ p.title }}</a></td><td class="small">{{ type_icon.get(p.entity_type, '') }} {{ APPROVAL_LABELS[p.entity_type] }}</td>
   <td class="small">{% for c in p.chain %}<span title="{{ c.decided_by or '' }}">{{ '✅' if c.status == 'approved' else '⏳' if c.status == 'pending' else '⏭️' if c.status == 'skipped' else '❌' if c.status == 'rejected' else '·' }} {{ c.role_label }}</span>{% if not loop.last %} → {% endif %}{% endfor %}</td>
   <td class="small"><b>{{ ROLE_LABELS.get(p.approver_role) }}</b> (level {{ p.level }} of {{ p.chain|length }}){% for x in p.people %}<br>{{ x.name }} &lt;{{ x.email }}&gt;{% else %}<br><span style="color:var(--bad,#b3261e)">nobody holds this role</span>{% endfor %}</td>
   <td class="small muted">{{ p.pending_since or p.created_at }}</td></tr>{% endfor %}</table></div>
 {% else %}<div class="muted">Nothing pending.</div>{% endif %}</div>
 
-<div class="card"><h2>Recently decided</h2>
-{% if recent %}<table><tr><th>Item</th><th>Type</th><th>Level</th><th>Decision</th><th>By</th><th>Comments</th><th>When</th></tr>
+<details class="card"><summary><b>Recently decided</b></summary>
+{% if recent %}<table style="margin-top:10px"><tr><th>Item</th><th>Type</th><th>Level</th><th>Decision</th><th>By</th><th>Comments</th><th>When</th></tr>
 {% for r in recent %}<tr><td><a href="{{ r.link }}">{{ r.title }}</a></td><td class="small">{{ APPROVAL_LABELS[r.entity_type] }}</td><td>{{ r.level }}</td><td>{{ status(r.status) }}</td><td class="small">{{ r.decided_by }}</td><td class="small">{{ r.comments or '' }}</td><td class="small muted">{{ r.decided_at }}</td></tr>{% endfor %}</table>
-{% else %}<div class="muted">None yet.</div>{% endif %}</div>
+{% else %}<div class="muted">None yet.</div>{% endif %}</details>
 {% endblock %}

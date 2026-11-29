@@ -300,6 +300,73 @@ JD_SCHEMA = {
     "type": "object", "properties": {"jd": {"type": "string"}},
     "required": ["jd"], "additionalProperties": False,
 }
+JD_AI_FIELDS = ["title", "department", "location", "min_exp", "max_exp", "employment_type", "role", "team", "niche",
+                "headcount", "justification"]
+JD_AI_SCHEMA = {
+    "type": "object",
+    "properties": {"jd": {"type": "string"}, "must_have_skills": {"type": "string"},
+                   "nice_to_have_skills": {"type": "string"},
+                   # owner (29 Nov 2026): Create with AI fills the other JRF fields too
+                   "title": {"type": "string"}, "department": {"type": "string"}, "location": {"type": "string"},
+                   "min_exp": {"type": "number"}, "max_exp": {"type": "number"},
+                   "employment_type": {"type": "string", "enum": ["Permanent", "Contract", "Temporary", "Consultant", "Intern"]},
+                   "role": {"type": "string"}, "team": {"type": "string"},
+                   "niche": {"type": "string", "enum": ["Niche", "Non Niche"]},
+                   "headcount": {"type": "integer"}, "justification": {"type": "string"}},
+    "required": ["jd", "must_have_skills", "nice_to_have_skills"] + JD_AI_FIELDS, "additionalProperties": False,
+}
+
+
+def claude_ready():
+    """The AI JD helper always uses Claude (not the local engine), so it needs the Claude key."""
+    return bool(db.get_setting("anthropic_api_key"))
+
+
+def jd_from_brief(fields, brief):
+    """AI job-description helper: HR types a few lines, Claude writes the full JD. fields = whatever the form has
+    (title, department, location, experience, skills, …). Always Claude, logged by claude_usage."""
+    company = db.get_setting("company_name") or "our company"
+    known = "\n".join(f"{k}: {v}" for k, v in fields.items() if v not in (None, "", "0", 0))
+    r = _call("You write job descriptions for a recruitment team. Turn the short brief and the known details into a "
+              "clear, inclusive, ready-to-post job description in plain text (no markdown symbols except '-' bullets). "
+              "Sections: About the role, Key responsibilities, Must-have requirements, Nice to have, What we offer. "
+              "250-450 words. Use only facts from the brief and details; do not invent salary figures, benefits "
+              "amounts or client names. Keep the job title exactly as given. Also list the skills from your JD: "
+              "must_have_skills = the mandatory skills, nice_to_have_skills = the nice-to-have skills, each a short "
+              "comma-separated list of skill names (no sentences), keeping any skills already given in the details. "
+              "Also fill the requisition fields: title (a clear position title; keep the given one), department "
+              "(e.g. Technology, Enterprise Applications, Data & Analytics, Cloud & Infrastructure, Digital Channels), "
+              "location (the city from the brief; Bangalore when none is given), min_exp and max_exp (years, from the "
+              "brief or typical for the role), employment_type, role (short role name, e.g. Backend Developer), "
+              "team, niche (Niche only for rare skills), headcount (1 unless stated) and justification (one short "
+              "sentence on why the role is needed, from the brief). Never invent pay, codes, PO numbers or names.",
+              f"Company: {company}\n\nKnown details:\n{known or '-'}\n\nBrief from HR:\n{brief.strip()}",
+              JD_AI_SCHEMA, max_tokens=8000, effort="low", purpose="jd_ai_helper",
+              model=db.get_setting("claude_model", models_catalog.DEFAULT_MODEL), detail=fields.get("title") or "JD")
+    out = {"jd": (r.get("jd") or "").strip(),
+           "must_have_skills": _skills(r.get("must_have_skills")),
+           "nice_to_have_skills": _skills(r.get("nice_to_have_skills"))}
+    f = {}
+    for k in JD_AI_FIELDS:
+        v = r.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            if 0 <= v <= 40:
+                f[k] = (int(v) if float(v).is_integer() else round(float(v), 1))
+        elif isinstance(v, str) and v.strip():
+            f[k] = v.strip()[:300]
+    if not f.get("location"):
+        f["location"] = "Bangalore"
+    if "min_exp" in f and "max_exp" in f and f["max_exp"] < f["min_exp"]:
+        f["min_exp"], f["max_exp"] = f["max_exp"], f["min_exp"]
+    out["fields"] = f
+    return out
+
+
+def _skills(v):
+    """'a, b,  c' or ['a','b'] → 'a, b, c' (no duplicates, max 300 chars)."""
+    items = v if isinstance(v, list) else str(v or "").replace(";", ",").replace("\n", ",").split(",")
+    out = list(dict.fromkeys(s.strip(" -•\t") for s in items if str(s).strip(" -•\t")))
+    return ", ".join(out)[:300]
 
 
 def draft_jd(req):

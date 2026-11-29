@@ -19,5 +19,11 @@ backups/
 resume-inbox/
 test-data/
 
+# Real users for scripts/reset_and_seed_users.py (names + work emails stay on this laptop)
+scripts/users.local.json
+
 # Local-only Claude settings
 .claude/settings.local.json
+
+# The ngrok address (Start MITRA ngrok.bat reads it)
+ngrok-url.local.txt

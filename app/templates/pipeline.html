@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Pipeline{% endblock %}
+{% block content %}
+<h1>Hiring pipeline</h1>
+{% include "_insights_tabs.html" %}
+<p class="muted small">Every requisition: where it is, what it is waiting for and since when, and an estimated fill date
+(typical days per stage — an estimate, not a promise). ⏰ = open longer than {{ sla_days|join(' / ') }} days.
+<a href="?show={{ 'open' if show == 'all' else 'all' }}">{{ 'Open only' if show == 'all' else 'Show filled / closed too' }}</a></p>
+<div class="card">
+{% if rows %}<table>
+<tr><th>JRF</th><th>Role</th><th>Stage</th><th>Waiting for</th><th>Since</th><th>Filled</th><th>Open</th><th>ETA</th>{% if see_ctc %}<th>Budget vs actual</th>{% endif %}</tr>
+{% for r in rows %}<tr>
+  <td><a href="/requisitions/{{ r.id }}">{{ r.jrf_no }}</a></td>
+  <td>{% if r.job_id %}<a href="/jobs/{{ r.job_id }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}<div class="small muted">{{ r.department }}{% if r.careers_live %} · 🌐 careers site{% endif %}</div></td>
+  <td><span class="badge {% if r.phase == 'filled' %}b-good{% elif r.phase in ('rejected','closed') %}b-bad{% elif r.phase in ('jrf_approval','rfa','job_post') %}b-warn{% else %}b-brand{% endif %}">{{ r.phase_label }}</span>
+    <div class="small muted">{{ r.applicants }} applicant(s)</div></td>
+  <td>{{ r.blocker or '—' }}</td>
+  <td class="small">{{ r.since[:10] or '-' }}{% if r.since_days is not none %}<div class="muted">{{ '%.0f'|format(r.since_days) }} day(s)</div>{% endif %}</td>
+  <td>{{ r.filled }} / {{ r.headcount }}</td>
+  <td>{% if r.days_open is not none %}{{ '%.0f'|format(r.days_open) }} d{% if r.sla %} <span class="badge b-bad" title="Open {{ r.sla }}+ days">⏰ {{ r.sla }}+</span>{% endif %}{% else %}-{% endif %}</td>
+  <td class="small">{{ r.eta or '-' }}</td>
+  {% if see_ctc %}<td class="small">{% if r.budget.budget %}Budget {{ r.budget.budget }}{% else %}<span class="muted">no budget</span>{% endif %}
+    {% for o in r.budget.offers %}<div>{{ o.kind }} {{ o.ctc }} {% if o.over %}<span class="badge b-bad">over budget</span>{% endif %}</div>{% endfor %}</td>{% endif %}
+</tr>{% endfor %}
+</table>{% else %}<div class="empty">No open requisitions.</div>{% endif %}
+</div>
+<div class="card"><h2>Stages</h2><p class="small muted">{% for k, l in phases %}{{ l }}{% if not loop.last %} → {% endif %}{% endfor %}</p></div>
+{% endblock %}

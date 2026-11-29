@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Body, Header, Request
 from fastapi.responses import JSONResponse
 
-from . import access, db, documents, engage, mailer, workflow as wf
+from . import access, db, documents, engage, jrf_fields, mailer, workflow as wf
 
 router = APIRouter(prefix="/api/copilot/v1")
 ACTOR_PREFIX = "Copilot"
@@ -232,7 +232,7 @@ def get_briefing(x_api_key: str = Header(None), x_mitra_user: str = Header(None)
     dsql, dp = access.dept_sql(u)
     approvals = []
     if access.can(u, "decide_approval"):
-        for p in wf.pending_for_role(u["role"]):
+        for p in wf.pending_for_user(u):
             approvals.append(dict(id=p["id"], what=wf.describe_entity(p["entity_type"], p["entity_id"]),
                                   type=wf.APPROVAL_LABELS.get(p["entity_type"]), level=p["level"],
                                   waiting_hours=_hours(p.get("pending_since") or p.get("created_at"))))
@@ -320,8 +320,7 @@ def get_top_candidates(job: str, limit: int = 5, include_contacted: bool = False
     if not rows:
         return _out(f"No ranked candidates waiting for {j['title']} yet"
                     + (f" — {waiting} resume(s) are still being ranked." if waiting else "."),
-                    {"job": {"id": j["id"], "title": j["title"]}, "candidates": []},
-                    [_act(f"Find people online for {j['title']}", "source_candidates", job=str(j["id"]))])
+                    {"job": {"id": j["id"], "title": j["title"]}, "candidates": []})
     cards = [_card(r) for r in rows[:limit]]
     say = f"Top for {j['title']}: " + ", ".join(f"{c['name']} ({c['score']:.0f})" for c in cards[:3]) + "."
     if cards[0]["why"]["matched"]:
@@ -412,6 +411,7 @@ def raise_requisition(body: dict = Body(default={}), x_api_key: str = Header(Non
               "max_exp": float(body.get("max_exp") or 0), "must_have_skills": (body.get("must_have_skills") or "").strip(),
               "nice_to_have_skills": (body.get("nice_to_have_skills") or "").strip(),
               "justification": (body.get("justification") or "").strip(), "mpp_code": (body.get("mpp_code") or "").strip()}
+    fields.update({k: str(body[k]).strip() for k in jrf_fields.EXTRA_KEYS if body.get(k)})   # optional JRF tracker fields
     missing = [lab for k, lab in (("mpp_code", "MPP code"), ("must_have_skills", "must-have skills"),
                                   ("location", "location")) if not fields[k]]
     params = dict(fields, confirmation_token=body.get("confirmation_token"))
@@ -425,6 +425,7 @@ def raise_requisition(body: dict = Body(default={}), x_api_key: str = Header(Non
                               dict(fields, missing=missing, after="The JRF goes HR → Finance → CEO; the MITRA Agent "
                                                                   "raises it automatically once the MPP code is there."))
     rid = db.insert("requisitions", dict(fields, hod_id=u["id"], status="submitted"))
+    jrf_fields.ensure_no(rid)
     db.log("jrf", rid, "requisition_created", "via Copilot", _actor(u))
     return _out(f"Requisition #{rid} for {title} is with HR."
                 + (" Next: the JRF goes HR → Finance → CEO." if not missing else f" HR will add the {', '.join(missing)}."),
@@ -470,58 +471,7 @@ def publish_job(job_id: int, body: dict = Body(default={}), x_api_key: str = Hea
         pass
     return _out(f"{j['title']} is {state}." + (" LinkedIn posting has been triggered." if state == "published"
                                                and flows.url_for("job_post.approved") else ""),
-                {"job_id": job_id, "posting_status": db.one("SELECT posting_status FROM jobs WHERE id=?", (job_id,))["posting_status"]},
-                [_act(f"Find people online for {j['title']}", "source_candidates", job=str(job_id))])
-
-
-# ================================================================ 8. find candidates online
-@router.post("/jobs/{job_id}/source", operation_id="source_candidates")
-def source_candidates(job_id: int, body: dict = Body(default={}), x_api_key: str = Header(None),
-                      x_mitra_user: str = Header(None), x_mitra_user_id: str = Header(None)):
-    u = _user(x_api_key, x_mitra_user, x_mitra_user_id, "source_candidates")
-    j = _find_job(str(job_id), u)
-    from . import ranking, sourcing
-    ok, why = sourcing.ready()
-    if not ok:
-        raise ApiError(409, "not_ready", why)
-    if db.one("SELECT 1 FROM source_searches WHERE job_id=? AND status='running'", (job_id,)):
-        return _out(f"A search for {j['title']} is already running. Ask me for the results in a few minutes.", {},
-                    [_act("Show the search results", "get_search_results", job_id=job_id)])
-    n = max(5, min(30, int(body.get("max_results") or 15)))
-    add_min = body.get("auto_add_min_score")
-    add_min = _threshold() if add_min in (None, "") else float(add_min)
-    sourcing.start_search(job_id, (body.get("instructions") or "").strip(), n, _actor(u), auto_add_min=add_min or None)
-    slow = sourcing.engine() == "ollama" and ranking.engine() == "local"
-    return _out(f"Searching the web for up to {n} people for {j['title']} ({sourcing.engine_label()}). "
-                + (f"Anyone scoring {add_min:.0f}+ is added to the job and ranked. " if add_min else "")
-                + f"It takes about {'5–10' if slow else '1–3'} minutes — ask me for the results then.",
-                {"job_id": job_id, "engine": sourcing.engine_label()},
-                [_act("Show the search results", "get_search_results", job_id=job_id)])
-
-
-@router.get("/jobs/{job_id}/source", operation_id="get_search_results")
-def get_search_results(job_id: int, x_api_key: str = Header(None), x_mitra_user: str = Header(None),
-                       x_mitra_user_id: str = Header(None)):
-    u = _user(x_api_key, x_mitra_user, x_mitra_user_id, "view_pipeline")
-    j = _find_job(str(job_id), u)
-    s = db.one("SELECT * FROM source_searches WHERE job_id=? ORDER BY id DESC LIMIT 1", (job_id,))
-    if not s:
-        return _out(f"No online search has been run for {j['title']} yet.", {},
-                    [_act("Search now", "source_candidates", job_id=job_id)])
-    if s["status"] == "running":
-        return _out(f"Still searching for {j['title']} (started {s['created_at'][11:16]}). Try again in a minute or two.")
-    if s["status"] == "error":
-        return _out(f"The last search for {j['title']} failed: {s['error']}")
-    leads = db.query("SELECT * FROM sourced_leads WHERE search_id=? ORDER BY match_score DESC", (s["id"],))
-    added = [x for x in leads if x["status"] == "added"]
-    say = (f"The search for {j['title']} found {len(leads)} people"
-           + (f"; {len(added)} strong ones were added to the job and are being ranked" if added else "") + ".")
-    if leads:
-        say += " Best: " + ", ".join(f"{x['name']} ({x['match_score']})" for x in leads[:3]) + "."
-    return _out(say, {"search_id": s["id"], "leads": [{k: x[k] for k in ("id", "name", "headline", "location", "profile_url",
-                                                                         "match_score", "match_reasons", "status", "application_id")}
-                                                        for x in leads[:10]]},
-                [_act(f"Top candidates for {j['title']}", "get_top_candidates", job=str(job_id))])
+                {"job_id": job_id, "posting_status": db.one("SELECT posting_status FROM jobs WHERE id=?", (job_id,))["posting_status"]})
 
 
 # ================================================================ 9-10. reach out (one / top N)
@@ -587,8 +537,7 @@ def reach_out_top(job_id: int, body: dict = Body(default={}), x_api_key: str = H
     pick = [r for r in rows if r["email"] and not _excluded(r, exclude)][:count]
     if not pick:
         return _out(f"Nobody left to contact for {j['title']} at {min_score:.0f}+"
-                    + (f" ({len(no_mail)} strong match(es) have no email address)" if no_mail else "") + ".", {},
-                    [_act(f"Find people online for {j['title']}", "source_candidates", job_id=job_id)])
+                    + (f" ({len(no_mail)} strong match(es) have no email address)" if no_mail else "") + ".")
     params = {"count": count, "min_score": min_score, "whatsapp": whatsapp_too, "exclude": exclude,
               "confirmation_token": body.get("confirmation_token")}
     if not _use_token(u, "reach_out_top", job_id, params):
@@ -802,6 +751,7 @@ def record_interview_result(application_id: int, body: dict = Body(default={}), 
                               {"round": iv["round"], "result": result, "rating": rating, "feedback": feedback})
     db.update("interviews", iv["id"], {"result": result, "rating": rating, "feedback": feedback})
     db.log("application", application_id, f"interview_{iv['round']}_{result}", f"Rating {rating or '-'}/5: {feedback[:300]}", _actor(u))
+    documents.after_interview_result(application_id, iv["round"], result, _actor(u))
     extra = ""
     if result in ("failed", "no_show"):
         wf.move_stage(application_id, "rejected", _actor(u), reason=f"Interview round {iv['round']} {result}")
@@ -1104,10 +1054,6 @@ OPERATIONS = [
                                            "for people allowed to see it. Panel members see candidates they interview.",
          ask="Tell me about Ajay before my call.", params=[AID], body=None,
          say="Ajay Joshi — Java Backend Developer, Interview R1, score 88 (strong in Java 11+, Spring Boot; gap: Kafka)."),
-    dict(id="get_search_results", group="Look up", method="get", path="/jobs/{job_id}/source", perm="view_pipeline", confirm=False,
-         summary="Online search results", desc="Status and best people of the latest online search for a job.",
-         ask="Any results from the Java search?", params=[JID], body=None,
-         say="The search for Java Backend Developer found 12 people; 4 strong ones were added to the job and are being ranked."),
     dict(id="raise_requisition", group="Hiring", method="post", path="/requisitions", perm="raise_requisition", confirm=True,
          summary="Raise a requisition", desc="A HOD or HR asks for a position. The preview lists what's missing (MPP code…); "
                                              "confirmed → submitted to HR, the agent raises the JRF.",
@@ -1122,14 +1068,6 @@ OPERATIONS = [
                                        "the reviewer (HR), approves it so the LinkedIn flow posts it. Prepares the resume inbox folder.",
          ask="Publish the Java job.", params=[JID], body=_b(confirmation_token=TOKEN),
          say="I'll publish Java Backend Developer to LinkedIn with this post. Shall I go ahead?"),
-    dict(id="source_candidates", group="Sourcing", method="post", path="/jobs/{job_id}/source", perm="source_candidates", confirm=False,
-         summary="Find candidates online", desc="Starts a web search (Claude or Ollama, see Settings). People scoring at or "
-                                                "above auto_add_min_score (default: the shortlist score) are added to the job "
-                                                "and ranked. Runs in the background — read results with get_search_results.",
-         ask="Find 15 Java people in Bangalore online for this job.", params=[JID],
-         body=_b(instructions=("string", "Hints such as city, industry, companies"), max_results=("integer", "5-30, default 15"),
-                 auto_add_min_score=("number", "Add people at or above this score (0 = don't add)")),
-         say="Searching the web for up to 15 people for Java Backend Developer. Anyone scoring 70+ is added to the job and ranked."),
     dict(id="reach_out", group="Engage", method="post", path="/applications/{application_id}/reach-out", perm="reach_out", confirm=True,
          summary="Reach out to one candidate", desc="Preview of the outreach email → shortlist, send, Contacted, optional WhatsApp opt-in.",
          ask="Email Anjali and start WhatsApp with her.", params=[AID],

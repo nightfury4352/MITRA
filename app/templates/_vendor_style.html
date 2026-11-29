@@ -1,0 +1,40 @@
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+  :root{--deep:#062e2a;--deep2:#0b4a42;--gold:#f2b544;--gold2:#e8913a;--teal:#1fb59a;--ink:#11312d;--muted:#5d726e;--line:#dde8e5;--bg:#f4f8f6;--ok:#0f9d58;--bad:#d93025;--blue:#1f6fff}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.5}
+  a{color:var(--deep2)}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+  .top{background:var(--deep);color:#fff;position:sticky;top:0;z-index:5}
+  .nav{display:flex;justify-content:space-between;align-items:center;height:62px;gap:12px}
+  .brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700}
+  .brand small{display:block;font-weight:500;font-size:12px;color:#a8d5cb}
+  .mark{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:var(--deep);background:linear-gradient(135deg,var(--gold),var(--gold2))}
+  .nav .who{display:flex;gap:12px;align-items:center;color:#cfe9e2;font-size:14px}
+  .nav .who a{color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 14px;text-decoration:none}
+  .hero{background:radial-gradient(900px 300px at 90% -20%,rgba(242,181,68,.28),transparent),linear-gradient(160deg,var(--deep),var(--deep2));color:#fff;padding:30px 0 40px}
+  .hero h1{margin:0 0 4px;font-size:clamp(22px,3.6vw,32px)} .hero p{margin:0;color:#cfe9e2}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:-22px}
+  .tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 6px 18px rgba(6,46,42,.06)}
+  .tile b{display:block;font-size:28px;color:var(--deep2)} .tile span{color:var(--muted);font-size:13px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:18px 0}
+  .card h2{margin:0 0 14px;font-size:19px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+  .job{border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+  .job h3{margin:0;font-size:17px} .job .id{font-size:12px;font-weight:700;color:var(--gold2)}
+  .tags{display:flex;flex-wrap:wrap;gap:6px}.tag{background:#e6f5f1;color:#0b5e51;border-radius:8px;padding:2px 9px;font-size:12.5px;font-weight:600}
+  .job p{margin:0;color:var(--muted);font-size:14px}
+  .btn{display:inline-block;border:0;border-radius:10px;padding:10px 18px;font:700 14px Inter,sans-serif;cursor:pointer;text-decoration:none;color:#2a1a00;background:linear-gradient(135deg,var(--gold),var(--gold2))}
+  table{width:100%;border-collapse:collapse;font-size:14px} th{text-align:left;color:var(--muted);font-weight:600;font-size:12.5px;padding:8px;border-bottom:1px solid var(--line)}
+  td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  .pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700}
+  .p-muted{background:#eef2f1;color:var(--muted)} .p-brand{background:#e8f0ff;color:var(--blue)} .p-good{background:#e3f6ec;color:var(--ok)} .p-bad{background:#fdecea;color:var(--bad)}
+  .flash{border-radius:12px;padding:12px 14px;margin-top:16px;font-weight:600}.ok{background:#e3f6ec;color:var(--ok)}.err{background:#fdecea;color:var(--bad)}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  form.sub{display:grid;gap:12px} form.sub label{display:grid;gap:6px;font-weight:600;font-size:14px}
+  form.sub input[type=text],form.sub input[type=email],form.sub input[type=tel],form.sub input[type=file]{padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;font:inherit;width:100%}
+  form.sub .check{display:flex;gap:8px;align-items:flex-start;font-weight:400}
+  .jd{white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:14px;font-size:14px;max-height:340px;overflow:auto}
+  .cols{display:grid;grid-template-columns:3fr 2fr;gap:18px}
+  @media (max-width:860px){.cols{grid-template-columns:1fr}.nav .who span{display:none}}
+</style>

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Quality of hire{% endblock %}
+{% block content %}
+<h1>Quality of hire</h1>
+{% include "_insights_tabs.html" %}
+<p class="muted small">The hiring manager scores each hire at 90 days and 6 months (1–5). The table at the bottom shows whether
+high AI scores and strong interviews really lead to good hires.</p>
+<div class="card">
+{% if rows %}<table><tr><th>Hire</th><th>Joined</th><th>AI score</th><th>Interview avg</th>{% for m in rows[0].milestones %}<th>{{ m.label }}</th>{% endfor %}</tr>
+{% for h in rows %}<tr><td><a href="/applications/{{ h.application_id }}">{{ h.name }}</a><div class="small muted">{{ h.title }}</div></td>
+<td class="small">{{ h.joined or '-' }}</td><td>{{ '%.0f'|format(h.ai_score) if h.ai_score is not none else '-' }}</td><td>{{ h.interview_avg if h.interview_avg is not none else '-' }}</td>
+{% for m in h.milestones %}<td class="small">
+  {% if m.review %}<b>{{ m.review.score }}/5</b> · rehire: {{ m.review.would_rehire or '-' }}<div class="muted">{{ m.review.comments }}</div>
+  {% else %}due {{ m.due or '-' }}{% if m.is_due %} <span class="badge b-warn">due</span>{% endif %}
+    {% if can_review %}<form method="post" action="/reports/quality/{{ h.application_id }}" style="margin-top:6px">
+      <input type="hidden" name="milestone" value="{{ m.key }}">
+      <select name="score">{% for i in range(5, 0, -1) %}<option>{{ i }}</option>{% endfor %}</select>
+      <select name="would_rehire"><option value="yes">rehire: yes</option><option value="maybe">maybe</option><option value="no">no</option></select>
+      <input name="comments" placeholder="comment">
+      <button class="btn sm">Save</button></form>{% endif %}
+  {% endif %}</td>{% endfor %}
+</tr>{% endfor %}</table>
+{% else %}<div class="empty">No hires yet — they appear here once an offer is accepted.</div>{% endif %}
+</div>
+<div class="card"><h2>Does the process predict good hires?</h2>
+{% if links %}<table><tr><th>Group</th><th>Avg quality (1–5)</th><th>Hires</th></tr>{% for l in links %}<tr><td>{{ l.band }}</td><td>{{ l.avg_quality }}</td><td>{{ l.n }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">Appears after the first reviews are saved.</div>{% endif %}</div>
+{% endblock %}

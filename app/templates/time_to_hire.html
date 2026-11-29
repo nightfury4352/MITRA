@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Time to hire{% endblock %}
+{% block content %}
+<h1>Time to hire by stage</h1>
+{% include "_insights_tabs.html" %}
+<div class="kpis">
+  <div class="kpi"><div class="lab">Hires measured</div><div class="val">{{ t.summary.hires }}</div><div class="delta">offers accepted / joined</div></div>
+  <div class="kpi"><div class="lab">JRF → offer</div><div class="val">{{ t.summary.avg_total if t.summary.avg_total is not none else '–' }}</div><div class="delta">days on average</div></div>
+  <div class="kpi"><div class="lab">JRF approval</div><div class="val">{{ t.summary.avg_jrf if t.summary.avg_jrf is not none else '–' }}</div><div class="delta">days on average</div></div>
+  <div class="kpi"><div class="lab">Applied → offer</div><div class="val">{{ t.summary.avg_apply_to_offer if t.summary.avg_apply_to_offer is not none else '–' }}</div><div class="delta">days on average</div></div>
+</div>
+{% set mx = (t.stages|map(attribute='avg_days')|max) if t.stages else 1 %}
+<div class="card"><h2>Days spent in each candidate stage</h2>
+{% if t.stages %}<table>{% for s in t.stages %}<tr><td style="width:200px">{{ s.label }}</td>
+<td><div style="background:#1d6fd8;height:10px;border-radius:5px;width:{{ (((s.avg_days or 0) / (mx or 1)) * 100)|round }}%"></div></td>
+<td style="width:110px">{{ s.avg_days }} d <span class="small muted">({{ s.n }})</span></td></tr>{% endfor %}</table>
+{% else %}<div class="empty">No stage history yet.</div>{% endif %}</div>
+<div class="card"><h2>Approvals — how long each level takes</h2>
+{% if t.approvals %}<table><tr><th>Approval</th><th>Level</th><th>Average</th><th>Decisions</th></tr>
+{% for a in t.approvals %}<tr><td>{{ a.what }}</td><td>{{ a.role }}</td><td>{{ a.avg_days }} d</td><td>{{ a.n }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">No decided approvals yet.</div>{% endif %}</div>
+{% if t.hires %}<div class="card"><h2>Each hire</h2><table><tr><th>Role</th><th>JRF approval</th><th>Approved → applied</th><th>Applied → offer</th><th>Total</th></tr>
+{% for h in t.hires %}<tr><td>{{ h.title }}</td><td>{{ h.jrf if h.jrf is not none else '-' }}</td><td>{{ h.to_apply if h.to_apply is not none else '-' }}</td><td>{{ h.apply_to_offer if h.apply_to_offer is not none else '-' }}</td><td><b>{{ h.total if h.total is not none else '-' }}</b></td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}

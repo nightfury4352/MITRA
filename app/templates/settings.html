@@ -29,6 +29,7 @@
     {{ item('templates', '📄 Email templates') }}
     <div class="grp">System</div>
     {{ item('users', '👤 Users & roles') }}
+    {% if user.role == 'ADMIN' %}{{ item('jobs', '🗑️ Job posts, JRFs & candidates') }}{% endif %}
     {{ item('log', '📜 Integration log') }}
   </nav>
 
@@ -62,29 +63,6 @@
       <span class="small muted">Already-ranked resumes keep their scores. Switching doesn't re-rank anyone.</span></div>
     {% if local.usage.summary.n %}
     <div class="small muted" style="margin-top:12px">Local LLM, last 30 days: {{ local.usage.summary.ok or 0 }} successful call(s), {{ local.usage.summary.errors or 0 }} error(s){% if local.usage.summary.avg_rank_ms %}, average {{ '%.0f'|format(local.usage.summary.avg_rank_ms / 1000) }} s per resume{% endif %}. Cost: free.</div>{% endif %}
-  </form>
-
-  {% set se = s.get('search_engine', 'claude') %}
-  <form class="card" method="post" action="/settings" style="max-width:760px" id="search">
-    <input type="hidden" name="_anchor" value="?tab=ai#search">
-    <h2 style="font-size:18px">🔎 Find candidates online</h2>
-    <p class="small muted" style="margin-top:0">Which web search finds public profiles for a job. The local LLM can't browse the internet by itself, so for a Claude-free search MITRA uses Ollama's web search and lets the AI engine above read the results.</p>
-    <div class="engine-pick">
-      <label class="opt {{ 'on' if se == 'claude' }}"><input type="radio" name="search_engine" value="claude" {% if se != 'ollama' %}checked{% endif %}>
-        <b>☁️ Claude web search</b><span class="small muted">Best results: Claude searches many ways and reads the pages. Paid per search; needs the Claude API key.</span></label>
-      <label class="opt {{ 'on' if se == 'ollama' }}"><input type="radio" name="search_engine" value="ollama" {% if se == 'ollama' %}checked{% endif %}>
-        <b>🦙 Ollama web search</b><span class="small muted">Needs a free ollama.com account and API key. Only job title, skills and location are sent to ollama.com as search words. The AI engine above (now: {{ 'local LLM' if eng == 'local' else 'Claude' }}) picks the people from the results{% if eng == 'local' %} — about 5–10 minutes per search on this laptop{% endif %}.</span></label>
-    </div>
-    <label class="f" style="margin-top:14px">Claude model for web search (Haiku can't search the web)</label>
-    <select name="claude_search_model" style="max-width:420px">
-      {% for m in search_models %}<option value="{{ m.id }}" {% if s.get('claude_search_model') == m.id %}selected{% endif %}>{{ m.label }} — ${{ '%g'|format(m.input) }} / ${{ '%g'|format(m.output) }}</option>{% endfor %}
-    </select>
-    <ol class="howto small" style="margin-top:14px"><li>Sign in at <a href="https://ollama.com/settings/keys" target="_blank">ollama.com → Settings → Keys ↗</a> and create an API key.</li>
-      <li>Paste it below and click <b>Save & test</b>.</li></ol>
-    {{ field('ollama_api_key', 'Ollama API key', placeholder='Only needed for Ollama web search') }}
-    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button>
-      <button class="btn" formaction="/settings/test/ollama_search">Save & test Ollama search</button>
-      <span class="small muted">The test searches a fixed phrase, never job or candidate data.</span></div>
   </form>
 
   <form class="card" method="post" action="/settings" style="max-width:760px">
@@ -143,12 +121,82 @@
     </ol>
     {{ field('flow_api_key', 'Secret key flows send back (X-API-Key)', help='Any long random text. Use the same value in your flows.') }}
     {{ sel('job_post_review_mode', 'Where does a person approve the job post?', [('app','Here in MITRA (Approvals page)'),('flow','In Teams (via the review flow below)')]) }}
-    {% set labels = {'job_post.approved':'Job approved → post to LinkedIn (main one)','job_post.review_requested':'Job post needs review → Teams approval','candidate.outreach':'Send candidate emails via Outlook','approval.requested':'Notify approvers in Teams','stage.changed':'Candidate moved stage (optional)'} %}
+    {% set labels = {'job_post.approved':'Job approved → post to LinkedIn (main one)','job_post.review_requested':'Job post needs review → Teams approval','candidate.outreach':'Send candidate emails via Outlook','approval.requested':'Notify approvers in Teams','stage.changed':'Candidate moved stage (optional)','report.weekly':'Weekly leadership report (optional)','sla.breached':'Role open too long — SLA alert (optional)'} %}
     {% for ev, key in event_settings.items() %}
     <label class="f">{{ labels.get(ev, ev) }}</label>
     <div class="btns"><input type="text" name="{{ key }}" value="{{ s.get(key, '') }}" placeholder="https://… flow URL" style="flex:1">
       <button class="btn sm" formaction="/settings/test/{{ ev }}">Test</button></div>
     {% endfor %}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+
+  {% set abase = (s.get('public_base_url') or 'http://localhost:8001').rstrip('/') %}
+  {% set atok = s.get('approval_feed_token') or '<secret>' %}
+  <form class="card" method="post" action="/settings" id="approvals-rss" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=linkedin#approvals-rss">
+    <h2 style="font-size:18px">✅ Approvals in Teams & Outlook — no Premium needed</h2>
+    <p class="small muted" style="margin-top:0">For a Microsoft 365 / Office 365 Power Automate licence (Standard connectors only). The flow reads MITRA's list of
+      pending approvals as an RSS feed, sends each one with <b>Approvals → Start and wait for an approval</b>, and sends the answer back with the RSS connector.
+      Approvers can still decide on the Approvals page too — whichever comes first counts.</p>
+    {{ sel('approval_feed_on', 'Approval feed for Power Automate', [('0','OFF'),('1','ON')]) }}
+    {{ field('approval_feed_token', 'Feed secret', help='Any long random text. Once saved it shows as dots here — copy it from the end of the feed URL in step 1 (the part after token=). Keep it private.') }}
+    <ol class="howto small" style="margin-top:14px">
+      <li>New <b>Automated cloud flow</b> → trigger <b>RSS → When a feed item is published</b>, URL:
+        <div class="copy"><input type="text" readonly value="{{ abase }}/webhooks/approvals/feed?token={{ atok }}"></div></li>
+      <li><b>Approvals → Start and wait for an approval</b> (Approve/Reject – First to respond). Assigned to: <code>join(triggerOutputs()?['body/categories'], ';')</code>.
+        Title: the feed item's title. Details: the feed item's summary.</li>
+      <li><b>RSS → List all RSS feed items</b>, URL (one line):
+        <div class="copy"><input type="text" readonly value="{{ abase }}/webhooks/approvals/&lt;feed item ID&gt;/decide?token={{ atok }}&amp;decision=&lt;Outcome&gt;&amp;by=&lt;responder email&gt;&amp;comments=&lt;comments&gt;"></div>
+        Use <code>encodeUriComponent()</code> around the email and comments.</li>
+    </ol>
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button>
+      <span class="small muted">The feed lists only approvals that are waiting; each item disappears once decided.</span></div>
+  </form>
+
+  <form class="card" method="post" action="/settings" id="outbox" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=linkedin#outbox">
+    <h2 style="font-size:18px">📨 Emails & interview meetings via Power Automate</h2>
+    <p class="small muted" style="margin-top:0">When ON, every candidate / interviewer email and every interview invite goes through Power Automate
+      (Outlook and Teams, Standard connectors). MITRA lists what's waiting; two flows pick it up — usually within 5–15 minutes — and report back.
+      Uses the same <b>Feed secret</b> as the approvals card above.</p>
+    {{ sel('pa_outbox_on', 'Send communication via Power Automate', [('0','OFF'),('1','ON')]) }}
+    {{ field('pa_timezone', 'Time zone for interview meetings', help='Windows time-zone name, e.g. India Standard Time or Arab Standard Time') }}
+    <ol class="howto small" style="margin-top:14px">
+      <li><b>MITRA emails</b> flow — RSS trigger on <code>{{ abase }}/webhooks/outbox/mail?token=…</code> → Outlook <b>Send an email (V2)</b> → RSS <b>List all RSS feed items</b> on <code>{{ abase }}/webhooks/outbox/&lt;feed item ID&gt;/done?token=…&amp;ok=1</code></li>
+      <li><b>MITRA interviews</b> flow — RSS trigger on <code>{{ abase }}/webhooks/outbox/meetings?token=…</code> → Teams <b>Create a Teams meeting</b> → RSS <b>List all RSS feed items</b> on <code>…/webhooks/outbox/&lt;feed item ID&gt;/done?token=…&amp;ok=1&amp;link=&lt;join link&gt;</code></li>
+    </ol>
+    {% if outbox_waiting %}<div class="small" style="margin-top:10px"><b>Waiting for Power Automate:</b>
+      {% for o in outbox_waiting[:8] %}<div>#{{ o.id }} · {{ o.kind }} · {{ o.subject }} · {{ o.created_at }}</div>{% endfor %}</div>{% endif %}
+    <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
+  </form>
+
+  <form class="card" method="post" action="/settings" id="careers" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=linkedin#careers">
+    <h2 style="font-size:18px">🌐 Careers website, LinkedIn & offer letters</h2>
+    <p class="small muted" style="margin-top:0">When HR approves a job post it appears on the careers website (Vercel) and — with the
+      Power Automate outbox ON — the LinkedIn post goes to the <b>MITRA LinkedIn</b> flow. People apply on the website with their resume;
+      the application lands here (source “careers”). The website reaches MITRA through the ngrok address with the secret below.</p>
+    {{ sel('careers_on', 'Careers website connection', [('0','OFF'),('1','ON')]) }}
+    {{ field('careers_token', 'Careers secret', help='Any long random text. Put the same value in Vercel → Project → Settings → Environment Variables as MITRA_CAREERS_TOKEN. Once saved it shows as dots here.') }}
+    <div class="btns" style="margin:-4px 0 10px"><button type="button" class="btn sm" onclick="(function(){var a=new Uint8Array(24);crypto.getRandomValues(a);var t=Array.from(a,function(b){return b.toString(16).padStart(2,'0')}).join('');var i=document.querySelector('#careers [name=careers_token]');i.type='text';i.value=t;i.select();})()">Generate a new secret</button>
+      <span class="small muted">Copy it into Vercel before you save, then click Save.</span></div>
+    {{ field('careers_site_url', 'Careers website address', help='e.g. https://mobilyinfotech-careers.vercel.app — used for the “Apply here” link in LinkedIn posts') }}
+    <h3>Vendor portal</h3>
+    <div class="small muted">A job whose JRF <b>Sourcing Details</b> is <b>Vendor</b> goes only to the vendor portal; every other job goes only to the careers website. The vendor site uses the same switch and address as above.</div>
+    {{ field('vendor_token', 'Vendor portal secret (optional)', help='Leave blank to use the careers secret. Put the same value in the vendor site on Vercel as MITRA_VENDOR_TOKEN.') }}
+    {{ field('vendor_site_url', 'Vendor portal address', help='e.g. https://mobilyinfotech-vendors.vercel.app') }}
+    <h3>When someone applies on the website</h3>
+    {{ sel('careers_ack_email', 'Thank-you email to the applicant', [('0','OFF'),('1','ON')]) }}
+    {{ sel('careers_whatsapp', 'WhatsApp the applicant (if they ticked “WhatsApp me”) — the bot collects notice period, CTC, location', [('0','OFF'),('1','ON')]) }}
+    {{ sel('careers_hr_review', 'After WhatsApp has all details → HR “confirm to proceed” approval', [('0','OFF'),('1','ON')]) }}
+    <h3>Offer letter</h3>
+    {{ sel('offer_auto_send', 'Send the offer-letter link (WhatsApp + email) as soon as HR releases the offer', [('0','OFF — HR clicks “Send offer letter”'),('1','ON')]) }}
+    {{ field('whatsapp_template_offer', 'WhatsApp template for the offer link (optional)', help='Name of an approved Meta template with 3 variables: first name, company, link. Needed only when the candidate has not written in the last 24 hours (template mode).') }}
+    <ol class="howto small" style="margin-top:14px">
+      <li>Website → MITRA: <code>{{ abase }}/webhooks/careers/jobs</code> and <code>{{ abase }}/webhooks/careers/apply</code> (header <code>X-Careers-Token</code>). In Vercel set <code>MITRA_URL</code> = <code>{{ abase }}</code> and <code>MITRA_CAREERS_TOKEN</code>.</li>
+      <li><b>MITRA LinkedIn</b> flow — RSS trigger on <code>{{ abase }}/webhooks/outbox/linkedin?token=…</code> (the Feed secret) → LinkedIn <b>Share a post</b> (text = <code>json(triggerOutputs()?['body/summary'])?['text']</code>) → RSS <b>List all RSS feed items</b> on <code>{{ abase }}/webhooks/outbox/&lt;feed item ID&gt;/done?token=…&amp;ok=1&amp;link=&lt;post URL&gt;</code></li>
+      <li>Offer letters open at <code>{{ abase }}/webhooks/offer/&lt;private code&gt;</code> (PDF: add <code>.pdf</code>) — only the candidate gets the link.</li>
+    </ol>
     <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
   </form>
 
@@ -167,6 +215,15 @@
     {{ field('copilot_api_key', 'API key (X-API-Key)', placeholder='Any long random text', help='Use the same value in Copilot Studio. Change it if it ever leaks.') }}
     {{ sel('copilot_allow_approvals', 'Allow approving / rejecting from chat', [('0','No — chat can only explain approvals'),('1','Yes — with a confirmation step, by the approver role only')]) }}
     {{ sel('approval_email_notify', 'Email approvers when an approval reaches them', [('0','OFF — Teams flow / Approvals page only'),('1','ON — email with the candidate / JRF details (HR → Finance → CEO, one level at a time)')]) }}
+    <h3>Which approvals</h3>
+    {{ field('approval_feed_types', 'Approvals sent to Teams (Power Automate)', placeholder='jrf,rfa', help='Comma list: <code>jrf</code>, <code>rfa</code> (default: both — same flow, same 3 levels; the RFA card carries the full RFA form), <code>job_post</code>. Others are approved on the Approvals page only.') }}
+    {{ sel('candidate_hr_approval', 'HR approval after the candidate replies', [('0','OFF — a matching candidate goes straight to screening'),('1','ON — HR approves before screening')]) }}
+    {{ sel('panel_approval', 'Panel profile review', [('0','By email — panel gets the profile + a feedback link (recommended)'),('1','Old way — panel approves on the Approvals page')]) }}
+    {{ sel('panel_review_show_ctc', 'Show CTC in the panel review email', [('0','No'),('1','Yes — current / expected CTC')]) }}
+    <h3>Hiring workflow</h3>
+    {{ sel('wa_slots_after_panel', 'After the panel says proceed', [('0','Do nothing automatically (HR clicks “Ask candidate for interview slots”)'),('1','Ask the candidate for interview slots on WhatsApp at once')]) }}
+    {{ sel('wa_slot_mode', 'When the candidate picks a slot on WhatsApp', [('prefer','Note it for HR — HR schedules (Teams invite via Power Automate)'),('book','Book the interview straight away (old way)')]) }}
+    {{ sel('interview_feedback_ask', 'After each interview', [('0','Do nothing automatically (HR clicks “Ask interviewers for feedback”)'),('1','Email the interviewers a feedback question with answer buttons at the end time')]) }}
     <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button></div>
   </form>
   {% endif %}
@@ -196,6 +253,13 @@
       <div>{{ field('whatsapp_template_optin', 'Opt-in template name') }}</div>
       <div>{{ field('whatsapp_template_followup', 'Follow-up template name') }}</div>
       <div>{{ field('whatsapp_template_lang', 'Template language code') }}</div></div>
+    <div class="kv small" style="margin-top:8px">
+      {% for w, l in [('optin', 'Opt-in (first message)'), ('followup', 'Follow-up (after 24 hours)')] %}
+      <div>{{ l }}</div><div>{% if s.get('whatsapp_template_body_' ~ w) %}<span class="badge {{ 'b-good' if s.get('whatsapp_template_status_' ~ w) == 'APPROVED' else 'b-warn' }}">{{ s.get('whatsapp_template_status_' ~ w) }} in Meta</span>
+        <div style="white-space:pre-wrap;margin-top:4px">{{ s.get('whatsapp_template_body_' ~ w) }}</div>{% else %}<span class="muted">Text not loaded yet — click <b>Save & check connection</b> to load the approved wording from Meta.</span>{% endif %}</div>
+      {% endfor %}
+    </div>
+    <div class="small muted">MITRA sends these approved templates to reach candidates who haven't written to you ({{ '{{1}}' }} first name, {{ '{{2}}' }} company, {{ '{{3}}' }} job title), and stores the same wording in the chat.</div>
     <div class="row"><div>{{ field('whatsapp_default_country', 'Default country code', help='Added to 10-digit numbers (91 = India).') }}</div><div>{{ field('whatsapp_api_version', 'Graph API version') }}</div></div>
     <div class="btns" style="margin-top:14px"><button class="btn primary">Save</button>
       <button class="btn" formaction="/settings/test/whatsapp_check">Save & check connection</button>
@@ -205,6 +269,42 @@
     <div class="btns" style="margin-top:6px"><input type="text" name="test_number" placeholder="+91 98xxxxxxxx (your phone)" style="width:240px">
       <button class="btn" formaction="/settings/test/whatsapp">Save & send test</button></div>
   </form>
+  <form class="card" method="post" action="/settings" id="wa-first" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=whatsapp#wa-first">
+    <h2 style="font-size:18px">👋 First WhatsApp message to a candidate</h2>
+    <p class="small muted" style="margin-top:0">The first message a candidate gets on WhatsApp — for example right after applying on the careers website, or when HR shortlists them. Pick one, or write your own. <b>{first_name}</b>, <b>{job_title}</b> and <b>{company}</b> are filled in for each candidate. Keep the YES / STOP question: nothing else is sent until the candidate replies YES.
+      {% if s.get('whatsapp_message_mode', 'text') == 'template' %}<br><b>Note:</b> Message type is “Approved templates”, so Meta sends its approved opt-in template instead — this choice is used in plain-text mode.{% endif %}</p>
+    {% set cur = s.get('wa_first_message', 'auto') %}
+    <label class="pick"><input type="radio" name="wa_first_message" value="auto" {% if cur == 'auto' %}checked{% endif %}>
+      <span><b>Automatic</b> — Meta's approved opt-in wording if loaded, else “MITRA standard”</span></label>
+    {% for k, v in wa_first.items() %}
+    <label class="pick"><input type="radio" name="wa_first_message" value="{{ k }}" {% if cur == k %}checked{% endif %}>
+      <span><b>{{ v[0] }}</b><span class="bubble">{{ v[1]|replace('{first_name}', 'Priya')|replace('{job_title}', 'Java Developer')|replace('{company}', s.get('company_name') or 'Mobily Infotech') }}</span></span></label>
+    {% endfor %}
+    <label class="pick"><input type="radio" name="wa_first_message" value="custom" {% if cur == 'custom' %}checked{% endif %}>
+      <span><b>My own message</b>
+        <textarea name="wa_first_message_custom" rows="4" style="margin-top:6px" placeholder="Hi {first_name}, thank you for applying for {job_title} at {company}… Reply YES to continue or STOP to opt out.">{{ s.get('wa_first_message_custom', '') }}</textarea></span></label>
+    <div class="btns" style="margin-top:12px"><button class="btn primary">Save</button></div>
+  </form>
+  <style>
+    .pick{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line,#e3e9f2);border-radius:12px;margin:8px 0;cursor:pointer}
+    .pick:has(input:checked){border-color:#1f6fff;background:#f3f7ff}
+    .pick input{margin-top:4px}
+    .pick .bubble{display:block;margin-top:6px;background:#dcf8c6;border-radius:10px 10px 10px 2px;padding:8px 10px;white-space:pre-wrap;font-size:13px;max-width:560px}
+  </style>
+
+  <form class="card" method="post" action="/settings" id="wa-shortlist" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=whatsapp#wa-shortlist">
+    <h2 style="font-size:18px">⭐ When HR clicks Shortlist</h2>
+    {{ sel('shortlist_auto_contact', 'Ask the candidate for notice period, current / expected CTC and location', [('1','ON — WhatsApp + email at once'),('0','OFF — HR contacts them by hand')]) }}
+    <div class="small muted">WhatsApp: the details question if the candidate already said YES, otherwise the first message above (the bot asks after YES). Only HR's own click — never the agent; more than 25 at once are not contacted.</div>
+    {{ sel('shortlist_mail_route', 'Email goes through', [('infotech','Power Automate — “MITRA panel mail (2 min)” flow (mobilyinfotech.in Outlook)'),('default','The normal email route (Settings → Email)')]) }}
+    <h3>Candidate portal</h3>
+    {{ sel('candidate_portal_on', 'Send the candidate their portal sign-in (URL, user name, password) when HR shortlists them — in the shortlist email, and on WhatsApp (after they reply YES)', [('1','ON'),('0','OFF — HR clicks “Send portal access”')]) }}
+    <div class="small muted">Candidates sign in at <code>{{ (s.get('public_base_url') or 'http://localhost:8001').rstrip('/') }}/portal/login</code> to see their status and upload documents. User name and password = their name (lower case, no spaces). Access ends automatically when they are onboarded or rejected.</div>
+    <div class="btns" style="margin-top:12px"><button class="btn primary">Save</button></div>
+  </form>
+
   {% if wa_unknown %}<div class="card" style="max-width:760px"><h2>Messages from unknown numbers</h2>
     <div class="small muted">Numbers that don't belong to a candidate marked as agreeing to WhatsApp. Nobody replied to them. Assign them to a candidate in the <a href="/whatsapp#unknown">WhatsApp inbox</a>.</div>
     <table>{% for m in wa_unknown %}<tr><td class="small muted">{{ m.created_at }}</td><td class="small">…{{ (m.phone or '')[-4:] }}</td><td class="small">{{ m.body }}</td></tr>{% endfor %}</table></div>{% endif %}
@@ -216,6 +316,14 @@
     <h2 style="font-size:18px">✉️ Email sending</h2>
     <p class="small muted">Used for outreach, interview invites (with calendar attachment) and follow-ups. Alternatively use the Outlook flow on the LinkedIn & Microsoft page — or just log emails and send them yourself.</p>
     {{ field('company_name', 'Company name (used in emails & job posts)') }}
+    <h3>Send through Outlook via Copilot Studio</h3>
+    <p class="small muted">When ON, <b>every</b> MITRA email (candidates, approvers, weekly report, SLA alerts, reminders) is handed to
+      your Copilot Studio agent flow "MITRA mail (Outlook)", which sends it from your Outlook account. Teams interview meetings still use the Power Automate outbox.
+      Setup: <code>docs/copilot-studio-mail-flow.md</code>.</p>
+    <div class="row"><div>{{ sel('email_via_copilot', 'Email via Copilot Studio', [('0','OFF'),('1','ON — all emails go out of Outlook via the agent flow')]) }}</div>
+      <div>{{ field('copilot_mail_flow_url', 'Agent flow HTTP POST URL', help='Copy it from the trigger of the flow after saving. It contains a signature, so treat it like a password.') }}</div></div>
+    {{ sel('candidate_mail_channel', 'Emails to candidates', [('smtp','Normal mail (SMTP below) — no Power Automate'),('auto','Same route as other emails')]) }}
+    <h3>SMTP (normal mail — used for every email to candidates)</h3>
     <div class="row"><div>{{ field('smtp_host', 'SMTP server', placeholder='smtp.office365.com') }}</div><div>{{ field('smtp_port', 'Port', 'number') }}</div></div>
     <div class="row"><div>{{ field('smtp_user', 'Username') }}</div><div>{{ field('smtp_password', 'Password / app password') }}</div></div>
     {{ field('smtp_from', 'From address', placeholder='careers@yourcompany.com') }}
@@ -254,7 +362,107 @@
   {% endfor %}
   {% endif %}
 
+  {% if tab == 'jobs' %}
+  <div class="card" id="demo"><h2 style="font-size:18px">🧪 Demo data</h2>
+    <p class="small muted" style="margin-top:0">Made-up job posts and candidates for showing MITRA (folder on the Desktop: one sub-folder per job with the JD and the resumes). Demo rows work like real ones — move them through every stage — but <b>nothing about them is ever sent</b>: no email, WhatsApp, Teams card or meeting, Power Automate item, careers-site or vendor listing, and the agent leaves them alone.</p>
+    <div class="small" style="margin-bottom:10px">Loaded now: <b>{{ demo_counts.jobs }}</b> demo job posts, <b>{{ demo_counts.candidates }}</b> demo candidates.</div>
+    {% if user.role == 'ADMIN' %}
+    <form method="post" action="/settings/demo" class="btns">
+      <input type="text" name="folder" value="{{ demo_folder }}" style="flex:1;min-width:280px">
+      {% if not demo_counts.jobs %}<button class="btn primary" name="action" value="load">Load demo data</button>
+      {% else %}<button class="btn bad" name="action" value="remove" onclick="return confirm('Remove all demo job posts, candidates and their history?')">Remove demo data</button>{% endif %}
+    </form>{% else %}<div class="small muted">Only an Admin can load or remove demo data.</div>{% endif %}
+  </div>
+  <div class="card" id="jobs-admin"><h2 style="font-size:18px">🗑️ Job posts</h2>
+    {% if user.role != 'ADMIN' %}<p class="muted">Only the admin can delete job positions.</p>{% else %}
+    <p class="small muted" style="margin-top:0">Deleting a job position removes the job post and everything under it: its applications, interviews, RFAs, offers, emails, notes, documents, WhatsApp chats and waiting Power Automate items. Candidates who applied only to this job are removed too (untick to keep them). The JRF / requisition, the history log and the AI usage logs are kept. <b>This can't be undone.</b></p>
+    {% if not jobs_list %}<p class="muted">No job positions.</p>{% endif %}
+    <table class="table">
+      {% if jobs_list %}<tr><th>#</th><th>Job</th><th>JRF</th><th>Applications</th><th>Delete</th></tr>{% endif %}
+      {% for j in jobs_list %}
+      <tr>
+        <td>{{ j.id }}</td>
+        <td><a href="/jobs/{{ j.id }}">{{ j.title }}</a><div class="small muted">{{ j.location or '' }} · created {{ (j.created_at or '')[:10] }}</div></td>
+        <td>{{ j.jrf_no or '-' }}</td>
+        <td>{{ j.applications }}</td>
+        <td>
+          <form method="post" action="/settings/jobs/{{ j.id }}/delete" class="btns" style="align-items:center;flex-wrap:wrap" onsubmit="return confirm('Delete job #{{ j.id }} &quot;{{ j.title|e }}&quot; and its {{ j.applications }} application(s)? This cannot be undone.')">
+            <input type="text" name="confirm_title" placeholder="type {{ j.id }}" required style="width:90px" aria-label="Type the job number to confirm">
+            <label class="small"><input type="checkbox" name="with_candidates" value="1" checked> also its {{ j.only_here }} candidate(s)</label>
+            <button class="btn bad">Delete</button>
+          </form>
+        </td>
+      </tr>{% endfor %}
+    </table>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if tab == 'jobs' and user.role == 'ADMIN' %}
+  <div class="card" id="jrfs-admin"><h2 style="font-size:18px">🗑️ JRF requests</h2>
+    <p class="small muted" style="margin-top:0">Deleting a JRF removes the requisition and its approval chain (pending approvals disappear from MITRA and from Teams). Its job post is kept and simply unlinked — tick the box to delete the job post (and everything under it) too. <b>This can't be undone.</b></p>
+    {% if not jrfs_list %}<p class="muted">No JRF requests.</p>{% else %}
+    <table class="table">
+      <tr><th>JRF</th><th>Position</th><th>Status</th><th>Job post</th><th>Delete</th></tr>
+      {% for r in jrfs_list %}
+      <tr>
+        <td>{{ r.jrf_no or ('JRF-' ~ r.id) }}</td>
+        <td><a href="/requisitions/{{ r.id }}">{{ r.title }}</a><div class="small muted">{{ r.department or '' }} · raised {{ (r.created_at or '')[:10] }}</div></td>
+        <td>{{ jf_status_label(r.status) }}{% if r.pending %}<div class="small muted">{{ r.pending }} approval(s) pending</div>{% endif %}</td>
+        <td>{% if r.job_id %}<a href="/jobs/{{ r.job_id }}">#{{ r.job_id }}</a>{% else %}-{% endif %}</td>
+        <td>
+          <form method="post" action="/settings/jrfs/{{ r.id }}/delete" class="btns" style="align-items:center;flex-wrap:wrap" onsubmit="return confirm('Delete {{ r.jrf_no or ('JRF-' ~ r.id) }} &quot;{{ r.title|e }}&quot; and its approvals? This cannot be undone.')">
+            <input type="text" name="confirm_no" placeholder="type {{ r.id }}" required style="width:90px" aria-label="Type the JRF number to confirm">
+            {% if r.job_id %}<label class="small"><input type="checkbox" name="with_job" value="1"> also delete job post #{{ r.job_id }}</label>{% endif %}
+            <button class="btn bad">Delete</button>
+          </form>
+        </td>
+      </tr>{% endfor %}
+    </table>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if tab == 'jobs' and user.role == 'ADMIN' %}
+  <div class="card" id="cands-admin"><h2 style="font-size:18px">🗑️ Candidates</h2>
+    <p class="small muted" style="margin-top:0">Deleting a candidate removes the person and every application of theirs with everything under it: interviews, RFAs and their approvals, offers, emails, notes, documents, WhatsApp chats, panel reviews and waiting Power Automate items — and their resume, document and WhatsApp files. The history log and AI usage logs are kept. <b>This can't be undone.</b></p>
+    <form method="get" action="/settings" class="btns" style="margin-bottom:10px"><input type="hidden" name="tab" value="jobs">
+      <input type="text" name="cq" value="{{ cq }}" placeholder="Search name, email or phone" style="max-width:320px"><button class="btn">Search</button></form>
+    {% if not cands_list %}<p class="muted">No candidates{% if cq %} match "{{ cq }}"{% endif %}.</p>{% else %}
+    <table class="table">
+      <tr><th>#</th><th>Candidate</th><th>Applied to</th><th>Delete</th></tr>
+      {% for c in cands_list %}
+      <tr>
+        <td>{{ c.id }}</td>
+        <td>{{ c.name }}<div class="small muted">{{ c.current_title or '' }}{% if c.email %} · {{ c.email }}{% endif %} · added {{ (c.created_at or '')[:10] }}</div></td>
+        <td class="small">{{ c.jobs or '-' }}{% if c.applications %} <span class="muted">({{ c.applications }})</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/settings/candidates/{{ c.id }}/delete" class="btns" style="align-items:center;flex-wrap:wrap" onsubmit="return confirm('Delete candidate #{{ c.id }} &quot;{{ c.name|e }}&quot; with {{ c.applications }} application(s) and their files? This cannot be undone.')">
+            <input type="text" name="confirm_no" placeholder="type {{ c.id }}" required style="width:90px" aria-label="Type the candidate number to confirm">
+            <button class="btn bad">Delete</button>
+          </form>
+        </td>
+      </tr>{% endfor %}
+    </table>{% endif %}
+  </div>
+  {% endif %}
+
   {% if tab == 'users' %}
+  <div class="card" id="approvers"><h2 style="font-size:18px">✅ Approvers</h2>
+    <p class="small muted" style="margin-top:0">Who approves each level. JRFs and RFAs go <b>HR head → Finance head → CEO</b>; job post reviews and candidate "confirm to proceed" go to the HR head.
+      Use each person's <b>Teams sign-in email</b> — the Power Automate approval card is sent to it (and to the backup, if set). Leave an email empty to let everyone with that role approve, as before.
+      When a head is set, only that person (or their backup, or an Admin) can decide that level.</p>
+    <form method="post" action="/settings/approvers">
+      <table><tr><th>Level</th><th>Name</th><th>Teams email</th><th>Backup email (optional)</th></tr>
+      {% for h in approver_heads %}<tr>
+        <td><b>{{ {'HR':'HR head','FINANCE':'Finance head','CEO':'CEO'}[h.role] }}</b>{% if h.missing %}<div class="small" style="color:var(--bad)">inactive user</div>{% endif %}</td>
+        <td><input type="text" name="{{ h.role }}_name" value="{{ h.name }}" {% if user.role != 'ADMIN' %}disabled{% endif %}></td>
+        <td><input type="email" name="{{ h.role }}_email" value="{{ h.email }}" placeholder="name@company.com" {% if user.role != 'ADMIN' %}disabled{% endif %}></td>
+        <td><input type="email" name="{{ h.role }}_backup" value="{{ h.backup }}" {% if user.role != 'ADMIN' %}disabled{% endif %}></td>
+      </tr>{% endfor %}</table>
+      {% if user.role == 'ADMIN' %}<div class="btns" style="margin-top:10px"><button class="btn primary">Save approvers</button></div>
+      {% else %}<div class="flash err small">Only an Admin can change the approvers.</div>{% endif %}
+    </form>
+  </div>
   <div class="card"><h2 style="font-size:18px">👤 Users & access</h2>
     <p class="small muted" style="margin-top:0">Each person's <b>work email</b> (their Teams sign-in) links them to a role. The role gives the default permissions below; the sheet can add or remove single permissions, limit people to departments, set Finance's approval limit and a backup approver. Approval chains: JRF and RFA go HR → Finance → CEO (an RFA within the approving Finance person's limit is final after Finance).</p>
     {% if user.role == 'ADMIN' %}
@@ -277,8 +485,8 @@
       </form>
     </div>{% endif %}
     <div style="overflow-x:auto"><table><tr><th>Person</th><th>Role</th><th>Departments</th><th>Approval limit</th><th>CTC</th><th>Exceptions</th><th>Backup</th><th>Teams ID</th></tr>
-    {% for u in users_list %}<tr {% if u.active == 0 %}style="opacity:.55"{% endif %}><td class="small"><b>{{ u.name }}</b>{% if u.active == 0 %} <span class="badge b-bad">inactive</span>{% endif %}<div class="muted">{{ u.email or '—' }}</div></td>
-      <td><span class="badge">{{ ROLE_LABELS.get(u.role, u.role) }}</span></td><td class="small">{{ u.departments or 'All' }}</td>
+    {% for u in users_list %}<tr {% if u.active == 0 %}style="opacity:.55"{% endif %}><td class="small">{% if user.role == 'ADMIN' %}<a class="btn sm" style="float:right" href="/settings/users/{{ u.id }}/edit">✏️ Edit</a>{% endif %}<b>{{ u.name }}</b>{% if u.active == 0 %} <span class="badge b-bad">inactive</span>{% endif %}<div class="muted">{{ u.email or '—' }}</div></td>
+      <td><span class="badge">{{ ROLE_LABELS.get(u.role, u.role) }}</span>{% if u.extra_roles %}<div class="small muted">+ {{ u.extra_roles|replace(',', ', ') }}</div>{% endif %}</td><td class="small">{{ u.departments or 'All' }}</td>
       <td class="small">{{ ('%g LPA'|format(u.approval_limit_lpa)) if u.approval_limit_lpa else '—' }}</td>
       <td class="small">{{ 'role default' if u.can_see_ctc is none else ('yes' if u.can_see_ctc else 'hidden') }}</td>
       <td class="small">{% if u.extra_permissions %}+ {{ u.extra_permissions }}{% endif %}{% if u.removed_permissions %}<div>− {{ u.removed_permissions }}</div>{% endif %}{% if not u.extra_permissions and not u.removed_permissions %}—{% endif %}</td>
@@ -302,11 +510,62 @@
           <div><label class="f">Backup approver email</label><input type="text" name="backup_approver_email"></div>
         </div>
         <label class="f">Entra object ID (optional — linked automatically on the first Teams chat)</label><input type="text" name="entra_object_id">
+        <div class="row3" style="margin-top:8px">
+          <div><label class="f">Sign-in user name</label><input type="text" name="login_username" placeholder="e.g. priya"></div>
+          <div><label class="f">Password (8+ characters for remote access)</label><input type="password" name="login_password" autocomplete="new-password"></div>
+          <div><label class="chk" style="margin-top:28px"><input type="checkbox" name="send_mail" value="1" checked> Email them their sign-in (Power Automate)</label></div>
+        </div>
         <label class="chk"><input type="checkbox" name="active" value="1" checked> Active</label>
         <div class="small muted">Permission keys: {{ access_perm_keys|join(', ') }}</div>
         <div class="btns" style="margin-top:10px"><button class="btn primary">Save person</button></div>
       </form>
     </details>{% endif %}
+  </div>
+  <form class="card" method="post" action="/settings" id="remote" style="max-width:760px">
+    <input type="hidden" name="_anchor" value="?tab=users#remote">
+    <h2 style="font-size:18px">🌍 Remote access (Cloudflare tunnel)</h2>
+    <p class="small muted" style="margin-top:0">Lets other people open MITRA from their own computer through the tunnel address. They always sign in first; a demo password (the same as the user name) or one shorter than 8 characters is refused from outside — give each person a real password below first. OFF = every page works only on this laptop (webhooks and the candidate portal keep working).</p>
+    {{ sel('remote_access_on', 'Remote access', [('0','OFF — this laptop only'),('1','ON — signed-in people through the tunnel')]) }}
+    {{ field('remote_access_url', 'Tunnel address people use', placeholder='https://xxxx.trycloudflare.com', help='Only shown here as a reminder; the tunnel itself runs from “Start MITRA tunnel.bat”.') }}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">Save</button>
+      {% if s.get('remote_access_url') %}<a class="btn" href="{{ s.get('remote_access_url') }}" target="_blank">Open {{ s.get('remote_access_url') }}</a>{% endif %}</div>
+  </form>
+  <div class="card" id="signin"><h2 style="font-size:18px">🔑 Sign-in (user name & password)</h2>
+    <p class="small muted" style="margin-top:0">Everyone signs in on the MITRA login page. Demo sign-ins were created with the password equal to the user name (admin, ceo, hrhead, hr, finance, recruiter, hod, panel) — change them here before anyone else uses MITRA. An approver head (Settings → Approvers) sees the Approve buttons only when signed in as that person.</p>
+    {% if user.role == 'ADMIN' %}
+    <div style="overflow-x:auto"><table><tr><th>Person</th><th>Role</th><th>User name</th><th>New password</th><th></th><th>Last sign-in</th></tr>
+    {% for u in users_list %}<tr><form method="post" action="/settings/users/{{ u.id }}/login">
+      <td class="small"><b>{{ u.name }}</b><div class="muted">{{ u.email or '' }}</div></td>
+      <td><span class="badge">{{ ROLE_LABELS.get(u.role, u.role) }}</span></td>
+      <td><input type="text" name="username" value="{{ u.username or '' }}" placeholder="no sign-in" style="max-width:150px"></td>
+      <td><input type="password" name="password" placeholder="unchanged" autocomplete="new-password" style="max-width:150px">
+        <label class="small" style="display:block;margin-top:4px"><input type="checkbox" name="send_mail" value="1" {{ 'checked' if u.email }}> email it</label></td>
+      <td><button class="btn sm">Save</button>{% if u.email and u.username %} <button class="btn sm" name="action" value="mail" title="Email the sign-in address and user name again">✉️</button>{% endif %}</td>
+      <td class="small muted">{{ (u.last_login_at or '—')[:16] }}</td></form></tr>{% endfor %}</table></div>
+    {% else %}<div class="small muted">Only an Admin can change sign-ins.</div>{% endif %}
+  </div>
+  <div class="card" id="vendors"><h2 style="font-size:18px">🤝 Vendor accounts (vendor portal)</h2>
+    <p class="small muted" style="margin-top:0">Agencies sign in at <code>/vendor/login</code> (also linked from the MITRA login page). They see only jobs whose JRF sourcing is <b>Vendor</b>, submit candidates, and follow only their own submissions. The demo account is <b>vendor</b> / <b>vendor</b> — give each agency its own account and a real password.</p>
+    <p class="small"><a class="btn sm primary" href="/vendors">Open the Vendors page →</a> (HR and recruiters manage vendors there)</p>
+    {% if user.role == 'ADMIN' %}
+    {% if vendor_accounts %}<div style="overflow-x:auto"><table><tr><th>Agency</th><th>User name</th><th>Contact</th><th>Submitted</th><th>Last sign-in</th><th></th></tr>
+    {% for va in vendor_accounts %}<tr {% if not va.active %}style="opacity:.55"{% endif %}><td><b>{{ va.agency }}</b>{% if not va.active %} <span class="badge b-bad">disabled</span>{% endif %}</td>
+      <td>{{ va.username }}</td><td class="small">{{ va.contact_name or '' }}<div class="muted">{{ va.email or '' }}</div></td><td>{{ va.submitted }}</td>
+      <td class="small muted">{{ (va.last_login_at or '—')[:16] }}</td>
+      <td><form method="post" action="/settings/vendors" style="margin:0"><input type="hidden" name="vid" value="{{ va.id }}">
+        <button class="btn sm {{ 'bad' if va.active else '' }}" name="action" value="{{ 'disable' if va.active else 'enable' }}">{{ 'Disable' if va.active else 'Enable' }}</button></form></td></tr>{% endfor %}</table></div>{% endif %}
+    <details style="margin-top:12px"><summary><b>Add a vendor, or change a password</b> (an existing user name is updated)</summary>
+      <form method="post" action="/settings/vendors">
+        <div class="row3">
+          <div><label class="f">Agency name</label><input type="text" name="agency" required></div>
+          <div><label class="f">User name</label><input type="text" name="username" required></div>
+          <div><label class="f">Password</label><input type="password" name="password" autocomplete="new-password" placeholder="blank = unchanged"></div>
+        </div>
+        <div class="row"><div><label class="f">Contact person</label><input type="text" name="contact_name"></div>
+          <div><label class="f">Contact email</label><input type="email" name="email"></div></div>
+        <div class="btns" style="margin-top:10px"><button class="btn primary">Save vendor</button></div>
+      </form></details>
+    {% else %}<div class="small muted">Only an Admin can manage vendor accounts.</div>{% endif %}
   </div>
   <div class="card"><h2 style="font-size:16px">Default permissions by role</h2>
     <div style="overflow-x:auto"><table><tr><th>Permission</th>{% for r in access_roles %}<th class="small">{{ ROLE_LABELS.get(r, r) }}</th>{% endfor %}</tr>

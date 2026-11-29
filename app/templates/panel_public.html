@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Profile review · {{ company }}</title>
+<style>
+  :root{--navy:#0b1f45;--blue:#1f6fff;--ink:#14233c;--muted:#61708a;--line:#e3e9f2;--bg:#f5f8fc;--ok:#0f9d58;--bad:#d93025}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+  header{background:var(--navy);color:#fff;padding:16px}
+  header b{color:#16c1e8}
+  main{max-width:760px;margin:0 auto;padding:20px 16px 40px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:0 0 10px}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  pre{white-space:pre-wrap;font:inherit;margin:0;background:var(--bg);border-radius:10px;padding:12px}
+  .btn{display:inline-block;background:var(--blue);color:#fff;border:0;border-radius:999px;padding:11px 20px;font:600 15px inherit;text-decoration:none;cursor:pointer}
+  .btn.ghost{background:#eef4ff;color:var(--blue)}
+  label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+  textarea,input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+  textarea{min-height:110px}
+  .choices{display:grid;gap:8px}
+  .choices label{display:flex;gap:10px;align-items:center;font-weight:500;margin:0;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+  .choices input{width:auto}
+  .ok{color:var(--ok);font-weight:700} .bad{color:var(--bad);font-weight:700}
+</style>
+</head>
+<body>
+<header><b>{{ company }}</b> · Talent Acquisition — profile review</header>
+<main>
+  {% if not a %}
+  <div class="card"><h1>Candidate not found</h1><p>Please ask HR for a new link.</p></div>
+  {% else %}
+  <div class="card">
+    <h1>{{ a.name }}</h1>
+    <div class="muted">for <b>{{ a.job_title }}</b>{% if a.department %} · {{ a.department }}{% endif %}</div>
+    {% if review.note %}<p class="small"><b>Note from HR:</b> {{ review.note }}</p>{% endif %}
+    <pre style="margin-top:12px">{{ details }}</pre>
+    {% if a.resume_file %}<p style="margin:14px 0 0"><a class="btn ghost" href="/webhooks/panel/{{ token }}/resume" target="_blank" rel="noopener">📄 Open resume</a></p>{% endif %}
+  </div>
+
+  {% if done %}
+  <div class="card"><p class="ok">✓ Thank you — your feedback has been sent to HR.</p>
+    <p class="small muted">You can change it below until HR schedules the interview.</p></div>
+  {% endif %}
+  {% if error %}<div class="card"><p class="bad">{{ error }}</p></div>{% endif %}
+
+  <form class="card" method="post" action="/webhooks/panel/{{ token }}">
+    <h2>Your feedback</h2>
+    <div class="choices">
+      {% for k, v in decisions.items() %}
+      <label><input type="radio" name="decision" value="{{ k }}" required {% if review.decision == k %}checked{% endif %}> {{ v }}</label>
+      {% endfor %}
+    </div>
+    <label>Rating</label>
+    <select name="rating"><option value="">—</option>{% for n in [5,4,3,2,1] %}<option value="{{ n }}" {% if review.rating == n %}selected{% endif %}>{{ n }} / 5</option>{% endfor %}</select>
+    <label>Comments</label>
+    <textarea name="comments" placeholder="Strengths, concerns, what to probe in the interview…">{{ review.comments or '' }}</textarea>
+    <label>Preferred interview slots (optional)</label>
+    <input name="preferred_slots" value="{{ review.preferred_slots or '' }}" placeholder="e.g. Tue 2 Dec 3–5 pm, Wed 3 Dec morning">
+    <label>Your name</label>
+    <input name="name" value="{{ review.responder_name or '' }}" placeholder="So HR knows who answered">
+    <p class="small muted">Sent to {{ review.email }}.</p>
+    <button class="btn" type="submit">Send feedback</button>
+  </form>
+  {% endif %}
+</main>
+</body>
+</html>

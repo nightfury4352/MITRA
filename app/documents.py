@@ -6,7 +6,7 @@ import os
 import re
 from datetime import datetime, timedelta
 
-from . import db, engage, mailer, workflow as wf
+from . import db, engage, jrf_fields, mailer, workflow as wf
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS candidate_documents (
@@ -27,11 +27,12 @@ CREATE INDEX IF NOT EXISTS ix_docs_app ON candidate_documents(application_id);
 """
 
 NEW_COLUMNS = {
-    "requisitions": [("mpp_code", "TEXT"), ("source_email", "TEXT")],
+    "requisitions": [("mpp_code", "TEXT"), ("source_email", "TEXT")] + jrf_fields.NEW_COLUMNS,
     "applications": [("docs_requested_at", "TEXT"), ("docs_due", "TEXT"), ("docs_reminders", "INTEGER DEFAULT 0"),
                      ("docs_reminded_at", "TEXT"), ("hr_discussion_notes", "TEXT"), ("hr_ctc", "TEXT"),
                      ("hr_designation", "TEXT"), ("hr_joining_date", "TEXT")],
-    "approvals": [("pending_since", "TEXT"), ("reminded_at", "TEXT"), ("reminders", "INTEGER DEFAULT 0")],
+    "approvals": [("pending_since", "TEXT"), ("reminded_at", "TEXT"), ("reminders", "INTEGER DEFAULT 0"),
+                  ("feed_seen_at", "TEXT"), ("teams_loop_at", "TEXT")],
 }
 
 TEMPLATES = [
@@ -120,16 +121,29 @@ def _doc_email(aid, kind, recruiter):
     return a, missing, due, t["subject"].format_map(ctx), t["body"].format_map(ctx)
 
 
-def request_documents(aid, actor, recruiter=None, reminder=False):
-    """Email the candidate the list of documents still needed. Returns (ok, message)."""
+def hr_cc(extra=""):
+    """HR in CC of document mails (owner, 27 Nov 2026): the HR head from Settings → Approvers + the HR person acting,
+    so HR sees the candidate's reply with the attachments and can file them in the portal."""
+    from .access import head
+    out = []
+    for e in [head("HR"), *str(extra or "").replace(";", ",").split(",")]:
+        e = (e or "").strip().lower()
+        if "@" in e and e not in out:
+            out.append(e)
+    return ", ".join(out)
+
+
+def request_documents(aid, actor, recruiter=None, reminder=False, cc_extra=""):
+    """Email the candidate the list of documents still needed (HR in CC). Returns (ok, message)."""
     recruiter = recruiter or actor
     a, missing, due, subject, body = _doc_email(aid, "document_reminder" if reminder else "document_request", recruiter)
     if not missing:
         return False, "No documents are outstanding."
     if not a["email"]:
         return False, "The candidate has no email address — add it before requesting documents."
+    cc = hr_cc(cc_extra)
     status, error = engage.send_email(aid, a["email"], subject, body, mailer.default_channel(),
-                                      "document_reminder" if reminder else "document_request", actor)
+                                      "document_reminder" if reminder else "document_request", actor, cc=cc)
     if status == "failed":
         return False, f"Email failed: {error}"
     upd = {"docs_due": due}
@@ -222,13 +236,18 @@ def file_for(doc_id):
 
 
 # ---------------------------------------------------------------- RFA
-def raise_rfa(aid, actor, proposed_ctc, designation="", joining_date="", justification=""):
-    """RFA only after the HR discussion with every required document verified (HR's flow)."""
+def raise_rfa(aid, actor, proposed_ctc, designation="", joining_date="", justification="", docs_later=False):
+    """RFA after the 3 interview rounds. Normally after the HR discussion with every document verified; from the RFA
+    form HR may raise it right after round 3 / with documents still open by ticking 'documents to follow' (logged)."""
     a = db.one("SELECT * FROM applications WHERE id=?", (aid,))
-    if a["stage"] != "hr_discussion":
-        raise ValueError("Move the candidate to 'HR discussion & documents' first (after the interviews).")
-    if not summary(aid)["all_verified"]:
-        raise ValueError("All documents must be verified (or waived) before raising the RFA.")
+    passed = db.one("SELECT COUNT(*) n FROM interviews WHERE application_id=? AND result='passed'", (aid,))["n"]
+    if a["stage"] != "hr_discussion" and not (docs_later and a["stage"] == "interview_3" and passed >= 3):
+        raise ValueError("The RFA can be raised after all 3 interview rounds are passed (or in 'HR discussion & documents').")
+    if not summary(aid)["all_verified"] and not docs_later:
+        raise ValueError("All documents must be verified (or waived) before raising the RFA — or tick "
+                         "'documents to follow' on the RFA form.")
+    if docs_later and not summary(aid)["all_verified"]:
+        db.log("application", aid, "rfa_raised_documents_to_follow", ", ".join(summary(aid)["missing"]) or "", actor)
     if not (proposed_ctc or "").strip():
         raise ValueError("Enter the proposed CTC.")
     data = {"proposed_ctc": proposed_ctc, "proposed_designation": designation,
@@ -240,3 +259,84 @@ def raise_rfa(aid, actor, proposed_ctc, designation="", joining_date="", justifi
         db.insert("rfas", dict(data, application_id=aid))
     wf.move_stage(aid, "rfa", actor)
     wf.start_chain("rfa", aid, actor)
+
+
+# ---------------------------------------------------------------- RFA draft after interview round 2
+RFA_DRAFT_ROUND = 2
+
+
+def rfa_draft_on():
+    return db.get_setting("rfa_draft_after_round2", "0") == "1"
+
+
+def _money(v):
+    return (v or "").strip() or "not recorded"
+
+
+def rfa_draft_text(aid):
+    """The RFA draft's justification: everything Finance and the CEO need, put together by code (no AI)."""
+    a = db.one("""SELECT a.*, c.name, c.total_exp, c.current_title, c.current_company, c.location cand_location,
+                         j.title job_title, j.department, j.location job_location, j.role_type, j.requisition_id
+                  FROM applications a JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id
+                  WHERE a.id=?""", (aid,))
+    req = db.one("SELECT * FROM requisitions WHERE id=?", (a["requisition_id"],)) if a["requisition_id"] else None
+    ivs = db.query("SELECT * FROM interviews WHERE application_id=? AND result='passed' ORDER BY round", (aid,))
+    exp = f"{a['total_exp']:g} yrs" if a["total_exp"] else "experience not recorded"
+    now_at = " at ".join(x for x in (a["current_title"], a["current_company"]) if x) or "current role not recorded"
+    lines = [
+        f"DRAFT — prepared automatically after interview round {RFA_DRAFT_ROUND} on {datetime.now():%Y-%m-%d}. "
+        "Review and complete before raising.",
+        "",
+        f"Candidate: {a['name']} · {exp} · {now_at}" + (f" · {a['cand_location']}" if a["cand_location"] else ""),
+        f"Position: {a['job_title']}" + "".join(f" · {x}" for x in (a["department"], a["job_location"], a["role_type"]) if x),
+    ]
+    if req:
+        budget = " – ".join(x for x in (req["budget_min"], req["budget_max"]) if x) or "not set"
+        lines.append(f"JRF #{req['id']} ({req['status']}) · MPP code: {req.get('mpp_code') or 'not set'} · Budget: {budget}")
+    else:
+        lines.append("JRF: none linked to this job")
+    notice = a["notice_period_days"]
+    lines += [
+        f"Compensation: current CTC {_money(a['current_ctc'])} · expected CTC {_money(a['expected_ctc'])}",
+        f"Notice period: {f'{notice} days' if notice is not None else 'not recorded'}",
+        "",
+        "Interview feedback:",
+    ]
+    for iv in ivs:
+        who = f" ({iv['panel_names']})" if iv["panel_names"] else ""
+        fb = (iv["feedback"] or "").strip().replace("\n", " ")
+        lines.append(f"  • Round {iv['round']}{who}: passed, rating {iv['rating'] or '-'}/5" + (f" — {fb}" if fb else ""))
+    if a["ai_score"] is not None:
+        lines += ["", f"AI resume fit: {a['ai_score']:g}/100 ({a['ai_recommendation'] or '-'})"
+                      + (f" — {a['ai_summary'].strip()}" if a["ai_summary"] else "")]
+    lines += ["", "Still to do before raising: remaining interview round(s), HR discussion, agreed CTC, "
+                  "all documents verified."]
+    return "\n".join(lines)
+
+
+def draft_rfa(aid, actor):
+    """Create the RFA as a draft once round 2 is passed. No approval chain starts; HR raises it later.
+    Returns the new RFA id, or None when there is nothing to do (already has an RFA, rejected, not passed)."""
+    a = db.one("SELECT * FROM applications WHERE id=?", (aid,))
+    if not a or a["stage"] in ("rejected", "withdrawn") or db.one("SELECT id FROM rfas WHERE application_id=?", (aid,)):
+        return None
+    if not db.one("SELECT id FROM interviews WHERE application_id=? AND round=? AND result='passed'", (aid, RFA_DRAFT_ROUND)):
+        return None
+    job = db.one("SELECT title FROM jobs WHERE id=?", (a["job_id"],))
+    joining = ""
+    if a["notice_period_days"] is not None:
+        joining = (datetime.now() + timedelta(days=int(a["notice_period_days"]))).strftime("%Y-%m-%d")
+    rid = db.insert("rfas", {"application_id": aid, "proposed_ctc": (a["expected_ctc"] or "").strip(),
+                             "proposed_designation": job["title"], "proposed_joining_date": joining,
+                             "justification": rfa_draft_text(aid), "status": "draft"})
+    db.log("application", aid, "rfa_drafted", f"RFA draft prepared after interview round {RFA_DRAFT_ROUND} (not raised)", actor)
+    return rid
+
+
+def after_interview_result(aid, round_no, result, actor):
+    """Hook for every place that records an interview result."""
+    if result == "passed" and round_no >= RFA_DRAFT_ROUND and rfa_draft_on():
+        try:
+            draft_rfa(aid, actor)
+        except Exception as e:  # never block recording the result
+            db.log("application", aid, "rfa_draft_error", str(e), actor)

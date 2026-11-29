@@ -62,7 +62,7 @@ def _counts(since):
         "interview_booked": _n("SELECT COUNT(*) FROM interviews WHERE created_at >= ?", p),
         "documents_requested": _n("SELECT COUNT(*) FROM activity_log WHERE action IN ('documents_requested','documents_reminder_sent') AND created_at >= ?", p),
         "approval_reminder": _n("SELECT COUNT(*) FROM agent_actions WHERE kind='reminder' AND status='done' AND created_at >= ?", p),
-        "rfa_raised": _n("SELECT COUNT(*) FROM rfas WHERE created_at >= ?", p),
+        "rfa_raised": _n("SELECT COUNT(*) FROM rfas WHERE status != 'draft' AND created_at >= ?", p),
         "offer_released": _n("SELECT COUNT(*) FROM offers WHERE released_at >= ?", p),
     }
     c["minutes_saved"] = sum(c.get(k, 0) * m for k, m in MINUTES.items())

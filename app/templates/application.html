@@ -2,11 +2,11 @@
 {% from "_macros.html" import score, rec, stage, status, chain, activity %}
 {% block title %}{{ a.name }}{% endblock %}
 {% block content %}
-{% set staff = user.role in ('HR','RECRUITER','ADMIN') %}
+{% set staff = has_role(user, 'HR','RECRUITER','ADMIN') %}
 {% set s = a.stage %}
 <div class="head">
   <div><a href="/jobs/{{ a.job_id }}" class="small">← {{ a.job_title }}</a>
-    <h1>{{ a.name }} {{ stage(s) }}</h1>
+    <h1>{{ a.name }} {{ stage(s) }}{% if a.is_demo %} <span class="badge b-warn" title="Demo candidate — nothing is ever sent to them">🧪 Demo</span>{% endif %}{% if a.vendor_name %} <span class="badge" title="Submitted through the vendor portal">🤝 {{ a.vendor_name }}</span>{% endif %}</h1>
     {% set bits = [] %}
     {% if a.current_title %}{% set _ = bits.append(a.current_title ~ (' @ ' ~ a.current_company if a.current_company else '')) %}{% endif %}
     {% if a.total_exp is not none %}{% set _ = bits.append('%g yrs'|format(a.total_exp)) %}{% endif %}
@@ -112,9 +112,13 @@
         <div><label class="f">Current CTC</label><input type="text" name="current_ctc" value="{{ a.current_ctc or '' }}"></div>
         <div><label class="f">Expected CTC</label><input type="text" name="expected_ctc" value="{{ a.expected_ctc or '' }}"></div>
       </div>
+      <div class="row3">
+        <div><label class="f">Preferred location</label><input type="text" name="preferred_location" value="{{ a.preferred_location or '' }}"></div>
+        <div><label class="f">Availability</label><input type="text" name="availability" value="{{ a.availability or '' }}"></div>
+      </div>
       <label class="f">Reply / notes</label><textarea name="candidate_response">{{ a.candidate_response or '' }}</textarea>
       <div class="btns" style="margin-top:10px">
-        <button class="btn primary" name="action" value="request_hr">Matches → request HR approval</button>
+        <button class="btn primary" name="action" value="request_hr">{{ 'Matches → request HR approval' if hr_chain_on else 'Matches → move to screening' }}</button>
         <button class="btn" name="action" value="save">Save</button>
         <button class="btn bad" name="action" value="not_matching">Not matching</button>
       </div>
@@ -127,6 +131,8 @@
     <div class="kv small" style="margin-bottom:10px">
       <div>Notice period</div><div>{{ a.notice_period_days if a.notice_period_days is not none else '-' }} days</div>
       <div>CTC (current / expected)</div><div>{{ a.current_ctc or '-' }} / {{ a.expected_ctc or '-' }}</div>
+      {% for k, l in [('preferred_location','Preferred location'),('availability','Availability')] %}
+      {% if a[k] %}<div>{{ l }}</div><div>{{ a[k] }}</div>{% endif %}{% endfor %}
       <div>Candidate reply</div><div>{{ a.candidate_response or '-' }}</div>
     </div>
     {{ chain(hr_chain, user) }}</div>
@@ -138,14 +144,53 @@
     <form method="post" action="/applications/{{ a.id }}/screening">
       <textarea name="screening_notes" placeholder="Screening call notes — communication, motivation, answers to the screening questions…">{{ a.screening_notes or '' }}</textarea>
       <div class="btns" style="margin-top:10px">
-        <button class="btn primary" name="action" value="pass">Passed → send to panel</button>
+        <button class="btn primary" name="action" value="pass">Passed → panel review</button>
         <button class="btn" name="action" value="save">Save notes</button>
         <button class="btn bad" name="action" value="fail">Failed</button></div>
     </form>
     {% else %}<pre class="jd">{{ a.screening_notes }}</pre>{% endif %}
   </div>{% endif %}
 
-  {% if panel_chain %}<div class="card"><h2>5 · Panel profile review</h2>{{ chain(panel_chain, user) }}</div>{% endif %}
+  {% if panel_chain %}<div class="card"><h2>5 · Panel profile review (approval)</h2>{{ chain(panel_chain, user) }}</div>{% endif %}
+  {% if s == 'panel_review' or panel_reviews %}
+  <div class="card" id="panel"><h2>5 · Panel profile review (email)</h2>
+    {% if panel_reviews %}
+    <table class="docs small">
+      <tr><th>Panelist</th><th>Status</th><th>Decision</th><th>Rating</th><th>Comments</th><th>Preferred slots</th></tr>
+      {% for r in panel_reviews %}<tr>
+        <td>{{ r.responder_name or r.email }}{% if r.responder_name %}<div class="muted">{{ r.email }}</div>{% endif %}</td>
+        <td>{% if r.status == 'responded' %}<span class="badge b-good">answered</span><div class="muted">{{ (r.responded_at or '')[:16] }}</div>
+            {% else %}<span class="badge b-warn">waiting</span><div class="muted">sent {{ (r.sent_at or '')[:16] }}{% if r.mail_status %} · mail {{ r.mail_status }}{% endif %}</div>{% endif %}</td>
+        <td>{{ panel_decisions.get(r.decision, '-') if r.decision else '-' }}</td>
+        <td>{{ r.rating ~ '/5' if r.rating else '-' }}</td>
+        <td>{{ r.comments or '-' }}</td><td>{{ r.preferred_slots or '-' }}</td></tr>{% endfor %}
+    </table>
+    {% if panel_sum.ok %}
+      <div class="tip" style="margin-top:10px">✅ Panel says proceed{% if panel_sum.hold %} ({{ panel_sum.hold }} on hold){% endif %}.</div>
+      {% if a.preferred_interview_slot %}<div class="small" style="margin-top:8px">📱 Candidate chose <b>{{ a.preferred_interview_slot }}</b> on WhatsApp — it is filled in on the schedule form.</div>{% endif %}
+      {% if staff and not interviews|selectattr('result','equalto','scheduled')|list %}
+      <div class="btns" style="margin-top:10px">
+        <form method="post" action="/applications/{{ a.id }}/whatsapp/ask-slots"><button class="btn">📱 Ask candidate for interview slots (WhatsApp)</button></form>
+        <a class="btn primary" href="/applications/{{ a.id }}/schedule">📅 Schedule interview & send Teams invite (Power Automate)</a>
+      </div>{% endif %}
+    {% elif panel_sum.responded and panel_sum.reject %}
+      <div class="tip" style="margin-top:10px">❌ {{ panel_sum.reject }} panelist(s) said not suitable — decide below (Reject in ⋯ / move stage) or ask another panel.</div>
+    {% elif panel_sum.sent %}
+      <p class="small muted" style="margin-top:8px">Waiting for {{ panel_sum.sent - panel_sum.responded }} panelist(s). Their answers appear here and in the timeline.</p>
+    {% endif %}
+    {% endif %}
+    {% if staff and (s == 'panel_review' or s == 'screening') %}
+    <form method="post" action="/applications/{{ a.id }}/panel-review" style="margin-top:12px">
+      <label class="f">Panel email ids</label>
+      <input type="text" name="panel_emails" value="{{ a.panel_review_emails or '' }}" placeholder="arjun@mobily.com.sa, priya@mobilyinfotech.in" required>
+      <label class="f">Note to the panel (optional)</label>
+      <input type="text" name="note" placeholder="e.g. Please check the Oracle SCM depth">
+      <div class="small muted" style="margin:6px 0">Each panelist gets an Outlook email{% if panel_mail_channel == 'pa' %} through the Power Automate "MITRA emails" flow{% elif panel_mail_channel == 'copilot' %} through the Copilot Studio mail flow{% else %} (channel: {{ panel_mail_channel }}){% endif %}
+        with the candidate's details (no phone / email) and a private link to open the resume and send feedback.
+        {% if not public_ok %}<b class="bad">Set the public MITRA address (ngrok) in Settings first — the panel's link needs it.</b>{% endif %}</div>
+      <button class="btn primary">📨 {{ 'Send again / add panelists' if panel_reviews else 'Send profile to panel' }}</button>
+    </form>{% endif %}
+  </div>{% endif %}
 
   {% if s.startswith('interview_') or interviews %}
   <div class="card" id="interviews"><h2>6 · Interviews (3 rounds)</h2>
@@ -153,30 +198,79 @@
     <div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
       <div class="head" style="margin-bottom:4px"><b>Round {{ iv.round }}</b> {{ status(iv.result) }}</div>
       <div class="small muted">{{ iv.scheduled_at }} · {{ iv.mode }} · panel: {{ iv.panel_names or '-' }} {% if iv.meeting_link %}· <a href="{{ iv.meeting_link }}" target="_blank">link</a>{% endif %}</div>
-      {% if iv.result == 'scheduled' and user.role in ('PANEL','HR','RECRUITER','ADMIN') %}
-      <form method="post" action="/interviews/{{ iv.id }}/feedback" style="margin-top:8px">
-        <div class="row"><div><label class="f">Rating</label><select name="rating">{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ n }} / 5</option>{% endfor %}</select></div>
-        <div><label class="f">Result</label><select name="result"><option value="passed">Passed</option><option value="failed">Failed</option><option value="no_show">No show</option></select></div></div>
-        <label class="f">Feedback</label><textarea name="feedback" required></textarea>
-        <button class="btn primary" style="margin-top:8px">Submit feedback</button>
+      {% set ans = iv_answers.get(iv.id, []) %}
+      {% if ans %}<div class="small" style="margin-top:6px">📧 Interviewer answers: {% for x in ans %}<b>{{ x.answer }}/10</b> <span class="muted">({{ x.email }}, {{ (x.created_at or '')[:16] }})</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>
+      {% elif iv.feedback_asked_at %}<div class="small muted" style="margin-top:6px">📧 Feedback question emailed {{ iv.feedback_asked_at[:16] }} — waiting for the interviewers' button answer.</div>{% endif %}
+      {% if iv.result == 'scheduled' and staff %}
+      <div class="btns" style="margin-top:8px;flex-wrap:wrap">
+        {% if iv.panel_emails %}<form method="post" action="/interviews/{{ iv.id }}/ask-feedback"><button class="btn sm">📧 {{ 'Ask again' if iv.feedback_asked_at else 'Ask interviewers for a 1–10 score' }} (email buttons)</button></form>{% endif %}
+      </div>
+      <form method="post" action="/interviews/{{ iv.id }}/decide" class="btns" style="margin-top:8px;flex-wrap:wrap;align-items:center">
+        <input type="text" name="note" placeholder="HR note (optional)" style="max-width:260px">
+        {% if iv.round < 3 %}<button class="btn" name="action" value="next">✅ Passed → schedule round {{ iv.round + 1 }}</button>{% endif %}
+        <button class="btn primary" name="action" value="proceed" onclick="return confirm('Proceed with this candidate now? MITRA moves them to HR discussion & documents and asks for the documents on WhatsApp.')">⭐ Proceed with candidate (HR discussion & documents)</button>
+        <button class="btn bad" name="action" value="reject" onclick="return confirm('Mark as not selected?')">❌ Not selected</button>
       </form>
-      {% elif iv.feedback %}<div class="small" style="margin-top:6px"><b>{{ iv.rating }}/5</b> — {{ iv.feedback }}</div>{% endif %}
+      {% endif %}
+      {% if iv.result == 'scheduled' and has_role(user, 'PANEL','HR','RECRUITER','ADMIN') %}
+      <details style="margin-top:8px"><summary class="small">Detailed feedback form (ratings, strengths, concerns)</summary>
+      <form method="post" action="/interviews/{{ iv.id }}/feedback" style="margin-top:8px">
+        <div class="row3">
+          <div><label class="f">Result *</label><select name="result"><option value="passed">✅ Passed — next round</option><option value="failed">❌ Not selected</option><option value="no_show">🚫 No show</option></select></div>
+          <div><label class="f">Recommendation *</label><select name="recommendation" required>{% for k, v in recommendations.items() %}<option value="{{ k }}" {{ 'selected' if k == 'hire' }}>{{ v }}</option>{% endfor %}</select></div>
+          <div><label class="f">Overall rating *</label><select name="rating">{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ n }} / 5{{ ' — excellent' if n == 5 else (' — poor' if n == 1 else '') }}</option>{% endfor %}</select></div></div>
+        <div class="row3">
+          {% for key, label in [('technical_rating','Technical skills'),('communication_rating','Communication'),('culture_rating','Team / culture fit')] %}
+          <div><label class="f">{{ label }}</label><select name="{{ key }}"><option value="">—</option>{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ n }} / 5</option>{% endfor %}</select></div>{% endfor %}</div>
+        <div class="row"><div><label class="f">Strengths</label><input type="text" name="strengths" placeholder="e.g. strong Oracle SCM, clear communicator"></div>
+          <div><label class="f">Concerns</label><input type="text" name="concerns" placeholder="e.g. limited team lead experience"></div></div>
+        <label class="f">Detailed feedback *</label><textarea name="feedback" required></textarea>
+        <button class="btn primary" style="margin-top:8px">Submit round {{ iv.round }} feedback</button>
+      </form></details>
+      {% elif iv.feedback %}<div class="small" style="margin-top:6px"><b>{{ iv.rating }}/5</b>{% if iv.recommendation %} · <b>{{ recommendations.get(iv.recommendation, iv.recommendation) }}</b>{% endif %} — {{ iv.feedback }}{% if iv.feedback_by %} <span class="muted">({{ iv.feedback_by }})</span>{% endif %}</div>{% endif %}
     </div>
     {% endfor %}
+    {% set fb = interviews|selectattr('feedback')|list %}
+    {% if fb %}
+    <h3 style="margin-top:6px">Feedback across rounds</h3>
+    <table class="docs small">
+      <tr><th>Round</th><th>Result</th><th>Recommendation</th><th>Overall</th><th>Technical</th><th>Communication</th><th>Culture</th><th>Strengths / concerns</th><th>By</th></tr>
+      {% for iv in fb %}<tr><td><b>R{{ iv.round }}</b></td><td>{{ status(iv.result) }}</td><td>{{ recommendations.get(iv.recommendation, '-') if iv.recommendation else '-' }}</td>
+        <td><b>{{ iv.rating or '-' }}</b>/5</td><td>{{ iv.technical_rating or '-' }}</td><td>{{ iv.communication_rating or '-' }}</td><td>{{ iv.culture_rating or '-' }}</td>
+        <td>{% if iv.strengths %}👍 {{ iv.strengths }}{% endif %}{% if iv.concerns %}<br>⚠️ {{ iv.concerns }}{% endif %}</td><td class="muted">{{ iv.feedback_by or '-' }}</td></tr>{% endfor %}
+      {% set rated = fb|selectattr('rating')|list %}
+      {% if rated|length > 1 %}<tr><td colspan="3"><b>Average</b></td><td><b>{{ '%.1f'|format(rated|sum(attribute='rating') / rated|length) }}</b>/5</td><td colspan="5"></td></tr>{% endif %}
+    </table>{% endif %}
     {% set passed = interviews|selectattr('result','equalto','passed')|list|length %}
     {% set open = interviews|selectattr('result','equalto','scheduled')|list|length %}
     {% if staff and s.startswith('interview_') and not open and passed < 3 %}
     <a class="btn primary" href="/applications/{{ a.id }}/schedule">📅 Schedule round {{ passed + 1 }} & send invites</a>{% endif %}
-    {% if staff and passed >= 3 and s == 'interview_3' %}
-    <h3>All 3 rounds cleared → selected</h3>
+    {% if staff and passed >= 1 %}
+    <div class="btns" style="margin:8px 0"><a class="btn" href="/applications/{{ a.id }}/rfa/form">📝 Start RFA form (all candidate details)</a></div>{% endif %}
+    {% if staff and passed >= 1 and not open and s.startswith('interview_') %}
+    <h3>{{ 'All 3 rounds cleared → selected' if passed >= 3 else passed ~ ' round(s) passed — proceed without the remaining rounds?' }}</h3>
     <form method="post" action="/applications/{{ a.id }}/hr-discussion">
-      <button class="btn primary">✅ Selected → HR discussion & documents</button>
-      <span class="small muted">Creates the document checklist. The RFA is raised after the documents are verified.</span>
+      <button class="btn primary">⭐ Proceed with candidate → HR discussion & documents</button>
+      <span class="small muted">Creates the document checklist and asks the candidate for the documents on WhatsApp. Then raise the RFA.</span>
+    </form>{% endif %}
+  </div>{% endif %}
+
+  {% if has_role(user, 'HR','RECRUITER','ADMIN') and (cportal or s in ('hr_discussion','rfa','offer') or docs) %}
+  <div class="card" id="portal"><h2>🔐 Candidate portal
+    {% if cportal %}<span class="badge {{ 'b-good' if cportal.active else 'b-bad' }}">{{ 'active' if cportal.active else 'access ended' }}</span>{% endif %}</h2>
+    {% if cportal %}
+      <div class="small">User name <b>{{ cportal.username }}</b> (password = user name) · sign-in page <code>{{ portal_url }}</code></div>
+      <div class="small muted" style="margin-top:4px">{% if cportal.sent_at %}Sent {{ cportal.sent_at[:16] }}{% else %}Not sent yet{% endif %}{% if cportal.last_login_at %} · last signed in {{ cportal.last_login_at[:16] }}{% endif %}{% if cportal.revoked_at %} · ended {{ cportal.revoked_at[:16] }} ({{ cportal.revoked_reason }}){% endif %}</div>
+    {% else %}<div class="small muted">The candidate can follow their status and upload documents on their own page. Sent automatically when you shortlist the candidate (email at once, WhatsApp after they reply YES).</div>{% endif %}
+    {% if s not in ('onboarded','rejected','withdrawn') %}
+    <form method="post" action="/applications/{{ a.id }}/portal" class="btns" style="margin-top:10px">
+      <button class="btn primary" name="action" value="send">{{ 'Send portal access again' if cportal else 'Send portal access' }}</button>
+      {% if cportal and cportal.active %}<button class="btn bad" name="action" value="revoke">Revoke access</button>{% endif %}
     </form>{% endif %}
   </div>{% endif %}
 
   {% if s == 'hr_discussion' or docs %}
-  {% set hr = user.role in ('HR','ADMIN') %}
+  {% set hr = has_role(user, 'HR','ADMIN') %}
   <div class="card" id="documents"><h2>7 · HR discussion & documents
     <span class="small muted" style="font-weight:400">— {{ doc_sum.verified }}/{{ doc_sum.total }} verified</span></h2>
     {% if a.docs_requested_at %}<div class="small muted" style="margin-bottom:8px">Requested {{ a.docs_requested_at[:16] }} · due {{ a.docs_due or '-' }}{% if a.docs_reminders %} · {{ a.docs_reminders }} reminder(s) sent{% endif %}</div>{% endif %}
@@ -215,10 +309,13 @@
     <h3 style="margin-top:16px">Raise RFA</h3>
     {% if doc_sum.all_verified %}
     <form method="post" action="/applications/{{ a.id }}/rfa">
-      <div class="row3"><div><label class="f">Proposed CTC *</label><input type="text" name="proposed_ctc" required value="{{ a.hr_ctc or a.expected_ctc or '' }}"></div>
-      <div><label class="f">Designation</label><input type="text" name="proposed_designation" value="{{ a.hr_designation or a.job_title }}"></div>
-      <div><label class="f">Joining date</label><input type="date" name="proposed_joining_date" value="{{ a.hr_joining_date or '' }}"></div></div>
-      <label class="f">Justification</label><textarea name="justification" placeholder="Summary of interview feedback, why hire, CTC rationale">{{ a.hr_discussion_notes or '' }}</textarea>
+      {% set d = rfa if rfa and rfa.status == 'draft' else {} %}
+      <div class="row3"><div><label class="f">Proposed CTC *</label><input type="text" name="proposed_ctc" required value="{{ a.hr_ctc or d.proposed_ctc or a.expected_ctc or '' }}"></div>
+      <div><label class="f">Designation</label><input type="text" name="proposed_designation" value="{{ a.hr_designation or d.proposed_designation or a.job_title }}"></div>
+      <div><label class="f">Joining date</label><input type="date" name="proposed_joining_date" value="{{ a.hr_joining_date or d.proposed_joining_date or '' }}"></div></div>
+      <label class="f">Justification</label><textarea name="justification" rows="10" placeholder="Summary of interview feedback, why hire, CTC rationale">{% if a.hr_discussion_notes %}{{ a.hr_discussion_notes }}{% if d.justification %}
+
+{% endif %}{% endif %}{{ d.justification or '' }}</textarea>
       <button class="btn primary" style="margin-top:8px">Raise RFA (HR → Finance → CEO)</button>
     </form>
     {% else %}<div class="small muted">🔒 Available once every document is verified or waived{% if doc_sum.to_verify %} — waiting for HR to verify: {{ doc_sum.to_verify|join(', ') }}{% endif %}{% if doc_sum.missing %} — still missing: {{ doc_sum.missing|join(', ') }}{% endif %}.</div>{% endif %}
@@ -226,11 +323,13 @@
   </div>{% endif %}
 
   {% if rfa %}
-  <div class="card"><h2>8 · RFA — Request for Approval</h2>
-    <div class="kv small" style="margin-bottom:10px"><div>Proposed CTC</div><div>{{ rfa.proposed_ctc }}</div><div>Designation</div><div>{{ rfa.proposed_designation }}</div>
-      <div>Joining</div><div>{{ rfa.proposed_joining_date or '-' }}</div><div>Justification</div><div>{{ rfa.justification or '-' }}</div></div>
-    {{ chain(rfa_chain, user) }}
-    {% if rfa.status == 'approved' and not offer and user.role in ('HR','ADMIN') %}
+  <div class="card"><h2>8 · RFA — Request for Approval {% if rfa.status == 'draft' %}{{ status('draft') }}{% endif %}</h2>
+    {% if rfa.status == 'draft' %}<p class="small muted">Prepared automatically after interview round 2. Nothing has gone for approval —
+      HR raises it from “Raise RFA” once the HR discussion is done and every document is verified.</p>{% endif %}
+    <div class="kv small" style="margin-bottom:10px"><div>Proposed CTC</div><div>{{ rfa.proposed_ctc or '-' }}</div><div>Designation</div><div>{{ rfa.proposed_designation }}</div>
+      <div>Joining</div><div>{{ rfa.proposed_joining_date or '-' }}</div><div>Justification</div><div style="white-space:pre-wrap">{{ rfa.justification or '-' }}</div></div>
+    {% if rfa.status != 'draft' %}{{ chain(rfa_chain, user) }}{% endif %}
+    {% if rfa.status == 'approved' and not offer and has_role(user, 'HR','ADMIN') %}
     <h3>9 · Release offer</h3>
     <form method="post" action="/applications/{{ a.id }}/offer">
       <div class="row3"><div><label class="f">CTC</label><input type="text" name="ctc" value="{{ rfa.proposed_ctc }}" required></div>
@@ -241,10 +340,27 @@
   </div>{% endif %}
 
   {% if offer %}
-  <div class="card"><h2>9 · Offer & onboarding {{ status(offer.status) }}</h2>
+  <div class="card" id="offer"><h2>9 · Offer & onboarding {{ status(offer.status) }}</h2>
+    {% if offer.accepted_at %}<div class="tip" style="margin-bottom:8px">🎉 The candidate accepted the offer letter on {{ offer.accepted_at[:16] }}.</div>{% endif %}
     <div class="kv small"><div>CTC</div><div>{{ offer.ctc }}</div><div>Designation</div><div>{{ offer.designation }}</div><div>Joining</div><div>{{ offer.joining_date or '-' }}</div>
-    <div>Released</div><div>{{ offer.released_at }}</div>{% if offer.onboarded_at %}<div>Onboarded</div><div>{{ offer.onboarded_at }}</div>{% endif %}</div>
-    {% if user.role in ('HR','ADMIN') and offer.status in ('released','accepted') %}
+    <div>Released</div><div>{{ offer.released_at }}</div>{% if offer.onboarded_at %}<div>Onboarded</div><div>{{ offer.onboarded_at }}</div>{% endif %}
+    <div>Offer letter</div><div>{% if offer.letter_sent_at %}sent {{ offer.letter_sent_at[:16] }}{% else %}not sent yet{% endif %}{% if offer.letter_viewed_at %} · opened by the candidate {{ offer.letter_viewed_at[:16] }}{% endif %}</div></div>
+    {% if has_role(user, 'HR','ADMIN','RECRUITER','FINANCE','CEO') %}
+    <div class="btns" style="margin-top:10px">
+      <a class="btn" href="/applications/{{ a.id }}/offer/letter" target="_blank">📄 View offer letter</a>
+      {% if has_role(user, 'HR','ADMIN') %}<form method="post" action="/applications/{{ a.id }}/offer/send"><button class="btn primary">📲 {{ 'Send again' if offer.letter_sent_at else 'Send offer letter' }} (WhatsApp + email)</button></form>{% endif %}
+    </div>
+    {% if has_role(user, 'HR','ADMIN') %}
+    <form method="post" action="/applications/{{ a.id }}/offer/upload" enctype="multipart/form-data" class="btns" style="margin-top:10px;align-items:center;flex-wrap:wrap">
+      <span class="small"><b>Offer letter file</b>{% if offer.letter_name %}: {{ offer.letter_name }} ✓{% else %} (PDF / Word){% endif %}</span>
+      <input type="file" name="letter" accept=".pdf,.doc,.docx" required>
+      <label class="small"><input type="checkbox" name="send_now" value="1" checked> send it now (email with the letter attached + WhatsApp link to accept)</label>
+      <button class="btn">📎 Upload offer letter</button>
+    </form>{% endif %}
+    <div>
+    </div>
+    {% if offer_link %}<div class="small muted" style="margin-top:6px">Candidate's private link: <code>{{ offer_link }}</code></div>{% endif %}{% endif %}
+    {% if has_role(user, 'HR','ADMIN') and offer.status in ('released','accepted') %}
     <div class="btns" style="margin-top:10px">
       {% if offer.status == 'released' %}<form method="post" action="/applications/{{ a.id }}/offer-status"><input type="hidden" name="status" value="accepted"><button class="btn">Offer accepted</button></form>{% endif %}
       <form method="post" action="/applications/{{ a.id }}/offer-status"><input type="hidden" name="status" value="joined"><button class="btn good">Joined → Onboarded</button></form>

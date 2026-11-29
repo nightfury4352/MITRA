@@ -1,0 +1,81 @@
+{
+ "users": [
+  [
+   "Admin",
+   "ADMIN",
+   "",
+   null,
+   "admin",
+   "admin"
+  ],
+  [
+   "HR Head",
+   "HR",
+   "",
+   "hr.head@example.com",
+   "hrhead",
+   "hrhead"
+  ],
+  [
+   "Finance Head",
+   "FINANCE",
+   "",
+   "finance.head@example.com",
+   "finance",
+   "finance"
+  ],
+  [
+   "CEO",
+   "CEO",
+   "",
+   "ceo@example.com",
+   "ceo",
+   "ceo"
+  ],
+  [
+   "Recruiter One",
+   "RECRUITER",
+   "HR",
+   "recruiter.one@example.com",
+   "recruiter1",
+   "recruiter1"
+  ],
+  [
+   "Hiring Manager",
+   "HOD",
+   "",
+   "hod@example.com",
+   "hod",
+   "hod"
+  ],
+  [
+   "Recruiter Two",
+   "RECRUITER",
+   "",
+   "recruiter.two@example.com",
+   "recruiter2",
+   "recruiter2"
+  ],
+  [
+   "HR Executive",
+   "HR",
+   "",
+   "hr.exec@example.com",
+   "hrexec",
+   "hrexec"
+  ],
+  [
+   "Interview Panel",
+   "PANEL",
+   "",
+   "panel@example.com",
+   "panel",
+   "panel"
+  ]
+ ],
+ "heads": {
+  "HR": "hr.head@example.com",
+  "FINANCE": "finance.head@example.com",
+  "CEO": "ceo@example.com"
+ }
+}
