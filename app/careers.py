@@ -123,6 +123,12 @@ def publish(job_id, actor):
     j = db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
     if not j:
         return
+    try:   # owner (30 Nov 2026): every published MITRA job also exists in Zoho
+        from . import zoho
+        if zoho.configured() and db.get_setting("zoho_push_jobs", "1") == "1" and not j.get("zoho_job_id"):
+            zoho.push_job(job_id, actor)
+    except Exception as e:
+        db.log("job", job_id, "zoho_job_error", str(e)[:300], actor)
     if is_vendor_job(j):   # sourcing = vendor → vendor portal only (no careers website, no LinkedIn)
         db.update("jobs", job_id, {"vendor_published": 1, "careers_published": 0,
                                    "vendor_published_at": j.get("vendor_published_at") or db.now()})

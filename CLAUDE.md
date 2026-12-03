@@ -86,6 +86,27 @@ RFA approvals → offer → onboarding).
   `docs/MITRA-Guide-and-Status.docx` (plain-language Word guide + feature status table; regenerate with
   `node docs/source/build_guide.js <out.docx>` after `npm install docx@9.5.1`, and update its status rows when features change)
 
+## Release tracking
+- `CHANGELOG.md` lists every release branch (`vMAJOR.MINOR-topic`) with date and contents. Add a row + section with
+  each new push. Latest: v1.3 (`v1.3-zoho-two-way-sync`, 2026-12-03).
+
+## 2026-12-03 — live hiring flow ROLLED BACK (owner asked)
+- The live flow / "MITRA at a glance" map (`flowmap.py`, `/flow`, `/process`) was built and then removed at the owner's
+  request; the owner will make changes in MITRO instead. Removed files are kept in
+  `backups\2026-12-03-before-live-flow\removed-flow-files\`. Don't re-add unless asked.
+
+## State as of 2026-11-30 — Zoho Recruit both ways
+- `zoho.redirect_uri()` = setting `zoho_redirect_uri` (default http://localhost:8001/zoho/callback), no longer the
+  public (ngrok) address. MITRA → Zoho: `push_job` (careers.publish + JRF approval, `zoho_push_jobs` 1),
+  `push_candidate` (from `ensure_application` for candidates without a Zoho id when `zoho_push_candidates`=1;
+  search by email → create → resume attachment → associate to the job; background thread, errors logged),
+  `push_status` maps stages with `STATUS_MAP` (Zoho picklist names; override JSON `zoho_status_map`), stored in
+  `applications.zoho_status`. Zoho → MITRA: existing job / applicant import (+ full record fetch when email is missing),
+  `apply_zoho_status` (FROM_ZOHO: Rejected / On-Hold / Hired / Joined; ignores the status MITRA last sent; moves with
+  actor "Zoho Recruit" which is not pushed back), closed / filled job openings close the MITRA job (`zoho_pull_status`).
+  Demo data never goes to Zoho. Settings → Zoho → "MITRA → Zoho" / "Zoho → MITRA" switches. Tests:
+  test_zoho_two_way.py; live: `scripts/zoho_live_check.py` (TEST records, `--clean` removes them both sides).
+
 ## Release v1.2 (branch v1.2-sit-ready-full-hiring) — docs and SIT
 - Word docs built by `docs/source/build_word_docs.py` (python-docx, no Node): `docs/MITRA-How-It-Works-and-User-Guide.docx`
   (journey, roles, architecture, step-by-step use, daily checklist, FAQ) and `docs/MITRA-SIT-Deployment-Guide.docx`

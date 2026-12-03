@@ -26,9 +26,9 @@
       </ol>
       <label class="f">Client ID</label><input type="text" name="zoho_client_id" value="{{ zs.zoho_client_id or '' }}" required placeholder="1000.XXXXXXXX">
       <label class="f">Client Secret</label><input type="password" name="zoho_client_secret" value="{{ '••••••••' if zs.has_secret else '' }}" {% if not zs.has_secret %}required{% endif %} autocomplete="off">
-      <details style="margin-top:10px"><summary class="small">Running MITRA on a different address?</summary>
-        <label class="f">MITRA address</label><input type="text" name="public_base_url" value="{{ zs.public_base_url }}">
-        <div class="small muted">The redirect URI above changes with it — update it in the Zoho console too.</div></details>
+      <details style="margin-top:10px"><summary class="small">Using a different redirect address?</summary>
+        <label class="f">Redirect URI (must match the Zoho API console exactly)</label><input type="text" name="zoho_redirect_uri" value="{{ redirect_uri }}">
+        <div class="small muted">MITRA on this computer: <code>http://localhost:8001/zoho/callback</code>. On a server (SIT): <code>https://&lt;server&gt;/zoho/callback</code>.</div></details>
       <button class="btn primary" style="margin-top:14px">Save & continue</button>
     </form>
   </div>
@@ -71,7 +71,12 @@
       {% for v,l in [('1','1 minute'),('2','2 minutes (recommended)'),('5','5 minutes'),('15','15 minutes'),('0','Off (manual only)')] %}
       <option value="{{ v }}" {% if (zs.zoho_poll_minutes or '2') == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
     <label class="f"><input type="checkbox" name="zoho_auto_import_jobs" value="1" {% if zs.zoho_auto_import_jobs != '0' %}checked{% endif %}> Also import new job openings from Zoho automatically</label>
-    <label class="f"><input type="checkbox" name="zoho_push_status" value="1" {% if zs.zoho_push_status == '1' %}checked{% endif %}> Update candidate status in Zoho when I move them here</label>
+    <h3 style="margin-top:14px">MITRA → Zoho</h3>
+    <label class="f"><input type="checkbox" name="zoho_push_candidates" value="1" {% if zs.zoho_push_candidates == '1' %}checked{% endif %}> Send every new MITRA candidate (careers website, vendor portal, uploads) to Zoho with the resume, linked to the job</label>
+    <label class="f"><input type="checkbox" name="zoho_push_jobs" value="1" {% if zs.zoho_push_jobs != '0' %}checked{% endif %}> Create MITRA jobs in Zoho (when approved / published)</label>
+    <label class="f"><input type="checkbox" name="zoho_push_status" value="1" {% if zs.zoho_push_status == '1' %}checked{% endif %}> Update the candidate's status in Zoho when they move in MITRA</label>
+    <h3 style="margin-top:14px">Zoho → MITRA</h3>
+    <label class="f"><input type="checkbox" name="zoho_pull_status" value="1" {% if zs.zoho_pull_status != '0' %}checked{% endif %}> Take decisions made in Zoho into MITRA (Rejected, On-Hold, Hired / Joined) and close jobs closed in Zoho</label>
     <details style="margin-top:12px"><summary class="small">Instant mode (Zoho webhook) — needs a public URL</summary>
       <ol class="howto small">
         <li>Expose MITRA: e.g. <code>cloudflared tunnel --url http://localhost:8000</code> or <code>ngrok http 8000</code>, and put that URL below.</li>

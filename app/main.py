@@ -114,6 +114,7 @@ def startup():
     portal.init()
     vendor_portal.init()
     demo.init()
+    zoho.init()
     claude_usage.init()
     local_llm.init()
     documents.init()
@@ -2653,7 +2654,8 @@ async def api_decide(apid: int, request: Request, x_api_key: str = Header(None))
 def _zoho_ctx():
     zs = {k: db.get_setting(k) for k in ("zoho_dc", "zoho_client_id", "zoho_poll_minutes", "zoho_auto_import_jobs",
                                           "zoho_push_status", "zoho_webhook_token", "zoho_last_sync", "zoho_last_error",
-                                          "zoho_last_new", "public_base_url")}
+                                          "zoho_last_new", "public_base_url", "zoho_push_candidates", "zoho_push_jobs",
+                                          "zoho_pull_status")}
     zs["has_secret"] = bool(db.get_setting("zoho_client_secret"))
     step = 3 if zoho.configured() else (2 if zs["zoho_client_id"] and zs["has_secret"] else 1)
     stats = None
@@ -2671,14 +2673,14 @@ def zoho_setup():
 
 @app.post("/setup/zoho/credentials")
 def zoho_credentials(request: Request, zoho_dc: str = Form(...), zoho_client_id: str = Form(...),
-                     zoho_client_secret: str = Form(""), public_base_url: str = Form("")):
+                     zoho_client_secret: str = Form(""), zoho_redirect_uri: str = Form("")):
     require(current_user(request), "ADMIN", "HR")
     db.set_setting("zoho_dc", zoho_dc)
     db.set_setting("zoho_client_id", zoho_client_id.strip())
     if zoho_client_secret.strip() and zoho_client_secret != "••••••••":
         db.set_setting("zoho_client_secret", zoho_client_secret.strip())
-    if public_base_url.strip():
-        db.set_setting("public_base_url", public_base_url.strip().rstrip("/"))
+    if zoho_redirect_uri.strip():   # owner (30 Nov 2026): no longer tied to the public (ngrok) address
+        db.set_setting("zoho_redirect_uri", zoho_redirect_uri.strip())
     return back("/settings?tab=zoho", "Saved. Now click 'Connect to Zoho'.")
 
 
@@ -2734,6 +2736,8 @@ async def zoho_realtime(request: Request):
     db.set_setting("zoho_poll_minutes", form.get("zoho_poll_minutes") or "2")
     db.set_setting("zoho_auto_import_jobs", "1" if form.get("zoho_auto_import_jobs") else "0")
     db.set_setting("zoho_push_status", "1" if form.get("zoho_push_status") else "0")
+    for k in ("zoho_push_candidates", "zoho_push_jobs", "zoho_pull_status"):
+        db.set_setting(k, "1" if form.get(k) else "0")
     if form.get("zoho_webhook_token") is not None:
         db.set_setting("zoho_webhook_token", form.get("zoho_webhook_token").strip())
     if form.get("public_base_url"):

@@ -52,7 +52,9 @@ def api_base():
 
 
 def redirect_uri():
-    return db.get_setting("public_base_url", "http://localhost:8000").rstrip("/") + "/zoho/callback"
+    """Where Zoho sends the browser back after 'Connect'. Owner (30 Nov 2026): MITRA runs on localhost, so the default
+    is http://localhost:8001/zoho/callback (the address registered in the Zoho API console); change it in Settings."""
+    return (db.get_setting("zoho_redirect_uri") or "http://localhost:8001/zoho/callback").strip()
 
 
 def authorize_url(state):
@@ -159,7 +161,12 @@ def import_job_openings(actor="system"):
     created = 0
     for z in list_job_openings():
         zid = str(z.get("id"))
-        if db.one("SELECT id FROM jobs WHERE zoho_job_id=?", (zid,)):
+        known = db.one("SELECT id, status FROM jobs WHERE zoho_job_id=?", (zid,))
+        if known:
+            st = str(_name(z.get("Job_Opening_Status")) or "").strip().lower()
+            if known["status"] == "open" and _on("zoho_pull_status", "1") and any(w in st for w in CLOSED_JOB):
+                db.update("jobs", known["id"], {"status": "closed"})
+                db.log("job", known["id"], "closed_from_zoho", st, actor)
             continue
         title = z.get("Posting_Title") or z.get("Job_Opening_Name") or f"Zoho job {zid}"
         exp = str(z.get("Work_Experience") or "")
@@ -266,8 +273,9 @@ def import_candidate(zoho_cand_id, job_id, record=None, actor="zoho"):
     zoho_cand_id = str(zoho_cand_id)
     if db.one("SELECT 1 FROM candidates WHERE zoho_candidate_id=?", (zoho_cand_id,)):
         record = record or {}
-    elif not record or not (record.get("Full_Name") or record.get("First_Name") or record.get("Last_Name")):
-        record = None
+    elif not record or not (record.get("Full_Name") or record.get("First_Name") or record.get("Last_Name")) \
+            or not record.get("Email"):
+        record = None   # the short applicant list may lack email / phone: read the full Zoho record
     if record is None:
         data = _req("GET", f"/Candidates/{zoho_cand_id}")
         record = (data.get("data") or [{}])[0]
@@ -305,6 +313,9 @@ def ensure_application(candidate_id, job_id, actor="system"):
     db.log("application", app_id, "created", f"Job #{job_id}", actor)
     if db.get_setting("auto_rank") == "1" and ranking.configured():
         ranking.enqueue([app_id])
+    c = db.one("SELECT zoho_candidate_id FROM candidates WHERE id=?", (candidate_id,))
+    if configured() and _on("zoho_push_candidates") and not (c and c["zoho_candidate_id"]):
+        push_candidate_async(app_id, actor)   # owner (30 Nov 2026): MITRA -> Zoho
     return app_id, True
 
 
@@ -313,8 +324,14 @@ def sync_job(job, actor="system"):
         return 0
     new = 0
     for zid, rec in associated_candidates(job["zoho_job_id"]):
-        _, created = import_candidate(zid, job["id"], record=rec, actor=actor)
+        app_id, created = import_candidate(zid, job["id"], record=rec, actor=actor)
         new += int(created)
+        zs = (rec or {}).get("Candidate_Status") or (rec or {}).get("Status")
+        if not created and zs:
+            try:
+                apply_zoho_status(app_id, zs if isinstance(zs, str) else _name(zs), actor)
+            except Exception as e:
+                db.log("application", app_id, "zoho_status_pull_error", str(e)[:300], actor)
     return new
 
 
@@ -336,15 +353,173 @@ def sync_all(actor="system"):
     return total
 
 
-def push_status(app_id, status_label):
+# MITRA stage -> Zoho Recruit candidate status (Zoho's standard picklist; override with setting zoho_status_map as JSON)
+STATUS_MAP = {
+    "new": "New", "ranked": "Waiting-for-Evaluation", "shortlisted": "Qualified", "contacted": "Contacted",
+    "responded": "Contacted", "hr_approval": "Qualified", "screening": "Qualified", "panel_review": "Interview-to-be-Scheduled",
+    "interview_1": "Interview-Scheduled", "interview_2": "Interview-Scheduled", "interview_3": "Interview-Scheduled",
+    "hr_discussion": "To-be-Offered", "rfa": "To-be-Offered", "offer": "Offer-Made", "onboarded": "Joined",
+    "rejected": "Rejected", "on_hold": "On-Hold", "withdrawn": "Rejected",
+}
+# Zoho status -> MITRA stage, only for clear decisions made in Zoho (owner: Zoho -> MITRA too)
+FROM_ZOHO = {"rejected": "rejected", "rejected-for-interview": "rejected", "rejected-hirable": "rejected",
+             "on-hold": "on_hold", "hired": "onboarded", "joined": "onboarded", "converted - employee": "onboarded"}
+CLOSED_JOB = ("closed", "filled", "cancelled", "inactive", "declined")
+NEW_APP_COLUMNS = [("zoho_status", "TEXT"), ("zoho_pushed_at", "TEXT")]
+
+
+def init():
+    with db.tx() as c:
+        have = {r[1] for r in c.execute("PRAGMA table_info(applications)").fetchall()}
+        for name, ddl in NEW_APP_COLUMNS:
+            if name not in have:
+                c.execute(f"ALTER TABLE applications ADD COLUMN {name} {ddl}")
+    db._cols_cache.clear()
+
+
+def status_for(stage):
+    import json
+    try:
+        custom = json.loads(db.get_setting("zoho_status_map") or "{}")
+    except ValueError:
+        custom = {}
+    return custom.get(stage) or STATUS_MAP.get(stage)
+
+
+def _on(key, default="0"):
+    return db.get_setting(key, default) == "1"
+
+
+def _is_demo_app(aid):
+    from . import demo
+    return demo.app(aid)
+
+
+def push_status(app_id, status_label=None):
+    """MITRA moved the candidate -> same status in Zoho (for that job). status_label: a Zoho status, or None to map
+    the application's current stage."""
     a = db.one("SELECT a.*, c.zoho_candidate_id, j.zoho_job_id FROM applications a "
                "JOIN candidates c ON c.id=a.candidate_id JOIN jobs j ON j.id=a.job_id WHERE a.id=?", (app_id,))
-    if not a or not a["zoho_candidate_id"]:
-        return
-    body = {"data": [{"ids": [a["zoho_candidate_id"]], "Candidate_Status": status_label}]}
+    if not a or not a["zoho_candidate_id"] or _is_demo_app(app_id):
+        return None
+    zs = status_label if status_label in STATUS_MAP.values() else status_for(a["stage"])
+    if not zs:
+        return None
+    body = {"data": [{"ids": [a["zoho_candidate_id"]], "Candidate_Status": zs}]}
     if a["zoho_job_id"]:
         body["data"][0]["jobids"] = [a["zoho_job_id"]]
     _req("PUT", "/Candidates/status", json=body)
+    db.update("applications", app_id, {"zoho_status": zs, "zoho_pushed_at": db.now()})
+    db.log("application", app_id, "zoho_status_pushed", zs, "zoho")
+    return zs
+
+
+# ---------------------------------------------------------------- MITRA -> Zoho: jobs and candidates
+def push_job(job_id, actor="MITRA"):
+    """Create the MITRA job as a Zoho job opening (once). Returns the Zoho id."""
+    from . import demo
+    job = db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    if not job or demo.job(job_id):
+        return None
+    if job["zoho_job_id"]:
+        return job["zoho_job_id"]
+    zid = create_job_opening(job)
+    db.update("jobs", job_id, {"zoho_job_id": zid})
+    db.log("job", job_id, "zoho_job_created", zid, actor)
+    return zid
+
+
+def _search_candidate(email):
+    if not email:
+        return None
+    try:
+        data = _req("GET", "/Candidates/search", params={"email": email})
+    except RuntimeError:
+        return None
+    rows = data.get("data", []) if isinstance(data, dict) else []
+    return str(rows[0]["id"]) if rows else None
+
+
+def push_candidate(app_id, actor="MITRA"):
+    """A candidate who arrived in MITRA (careers site, vendor portal, upload) -> Zoho: candidate record (found by email
+    or created), the resume attached, associated to the job opening. Returns a short result text."""
+    a = db.one("""SELECT a.id app_id, a.stage, a.job_id, c.* FROM applications a JOIN candidates c ON c.id=a.candidate_id
+                  WHERE a.id=?""", (app_id,))
+    if not a or _is_demo_app(app_id):
+        return "skipped"
+    zjob = push_job(a["job_id"], actor)
+    zcid = a["zoho_candidate_id"] or _search_candidate(a["email"])
+    created = False
+    if not zcid:
+        parts = (a["name"] or "Candidate").split()
+        src = ("Vendor: " + a["vendor_name"]) if a.get("vendor_name") else \
+            {"careers": "Careers website"}.get(a["source"] or "", a["source"] or "MITRA")
+        rec = {"First_Name": " ".join(parts[:-1]) if len(parts) > 1 else "", "Last_Name": parts[-1],
+               "Email": a["email"], "Mobile": a["phone"], "Current_Job_Title": a["current_title"],
+               "Current_Employer": a["current_company"], "City": a["location"],
+               "Experience_in_Years": a["total_exp"], "Source": src}
+        data = _req("POST", "/Candidates", json={"data": [{k: v for k, v in rec.items() if v not in (None, "")}]})
+        try:
+            zcid = str(data["data"][0]["details"]["id"])
+        except Exception:
+            raise RuntimeError(f"Unexpected Zoho response: {data}")
+        created = True
+    db.update("candidates", a["id"], {"zoho_candidate_id": zcid})
+    if created and a["resume_file"] and os.path.exists(a["resume_file"]):
+        try:
+            with open(a["resume_file"], "rb") as f:
+                _req("POST", f"/Candidates/{zcid}/Attachments", data={"attachments_category": "Resume"},
+                     files={"file": (os.path.basename(a["resume_file"]), f.read())})
+        except Exception as e:
+            db.log("application", app_id, "zoho_resume_error", str(e)[:300], actor)
+    if zjob:
+        try:
+            _req("PUT", "/Candidates/actions/associate",
+                 json={"data": [{"ids": [zcid], "jobids": [zjob], "comments": "Added from MITRA"}]})
+        except RuntimeError as e:
+            if "already" not in str(e).lower() and "duplicate" not in str(e).lower():
+                raise
+    if _on("zoho_push_status"):
+        try:
+            push_status(app_id)
+        except Exception as e:
+            db.log("application", app_id, "zoho_status_error", str(e)[:300], actor)
+    db.log("application", app_id, "zoho_candidate_pushed", f"{'created' if created else 'linked'} {zcid}", actor)
+    return ("created" if created else "linked") + f" in Zoho ({zcid})"
+
+
+PUSH_INLINE = False   # tests run pushes in the same thread
+
+
+def push_candidate_async(app_id, actor="MITRA"):
+    """Background push (the page never waits for Zoho); errors are logged on the candidate."""
+    def run():
+        try:
+            push_candidate(app_id, actor)
+        except Exception as e:
+            db.log("application", app_id, "zoho_push_error", str(e)[:500], actor)
+            db.set_setting("zoho_last_error", f"{db.now()} push app #{app_id}: {str(e)[:300]}")
+    if PUSH_INLINE:
+        run()
+    else:
+        threading.Thread(target=run, daemon=True, name=f"zoho-push-{app_id}").start()
+
+
+def apply_zoho_status(app_id, zoho_status, actor="zoho"):
+    """Zoho -> MITRA: a clear decision made in Zoho (rejected / on hold / hired) moves the MITRA stage. The status MITRA
+    itself sent last is ignored, so the two never bounce back and forth."""
+    from . import workflow as wf
+    if not zoho_status or not _on("zoho_pull_status", "1"):
+        return None
+    a = db.one("SELECT stage, zoho_status FROM applications WHERE id=?", (app_id,))
+    if not a or (a["zoho_status"] or "").lower() == str(zoho_status).lower():
+        return None
+    stage = FROM_ZOHO.get(str(zoho_status).strip().lower())
+    db.update("applications", app_id, {"zoho_status": zoho_status})
+    if stage and a["stage"] != stage:
+        wf.move_stage(app_id, stage, "Zoho Recruit", reason=f"Status set in Zoho: {zoho_status}" if stage == "rejected" else None)
+        return stage
+    return None
 
 
 # ---------------------------------------------------------------- poller

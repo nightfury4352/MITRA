@@ -94,8 +94,18 @@ def bullets(d, items, style="List Bullet"):
             p.add_run(it)
 
 
-def steps(d, items):
-    bullets(d, items, "List Number")
+def steps(d, items, start=1):
+    """Numbered steps that restart at 1 for every list (Word's List Number style keeps counting across the document)."""
+    for n, it in enumerate(items, start=start):
+        p = d.add_paragraph()
+        p.paragraph_format.left_indent = Cm(0.9)
+        p.paragraph_format.first_line_indent = Cm(-0.6)
+        p.add_run(f"{n}.  ").bold = True
+        if isinstance(it, tuple):
+            p.add_run(it[0]).bold = True
+            p.add_run(it[1])
+        else:
+            p.add_run(it)
 
 
 def shade(cell, hex_fill):
@@ -130,7 +140,12 @@ def table(d, header, rows, widths=None):
                 r.bold = True
             if ri % 2:
                 shade(cells[i], "F2F6FC")
-    if widths:
+    if widths:   # fixed layout, or Word squeezes narrow columns into one-letter lines
+        t.autofit = False
+        tblPr = t._tbl.tblPr
+        lay = OxmlElement("w:tblLayout"); lay.set(qn("w:type"), "fixed"); tblPr.append(lay)
+        for i, w in enumerate(widths):
+            t.columns[i].width = Cm(w)
         for row in t.rows:
             for i, w in enumerate(widths):
                 row.cells[i].width = Cm(w)

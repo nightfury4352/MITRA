@@ -578,7 +578,7 @@ def move_stage(app_id, stage, actor, reason=None):
         db.log("application", app_id, "candidate_portal_error", str(e)[:300], actor)
     try:
         from . import zoho
-        if zoho.configured() and db.get_setting("zoho_push_status") == "1":
-            zoho.push_status(app_id, STAGE_LABEL.get(stage, stage))
+        if zoho.configured() and db.get_setting("zoho_push_status") == "1" and actor != "Zoho Recruit":
+            zoho.push_status(app_id)   # MITRA stage -> Zoho's own status name (zoho.STATUS_MAP)
     except Exception as e:
         db.log("application", app_id, "zoho_status_error", str(e), actor)

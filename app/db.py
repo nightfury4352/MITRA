@@ -353,6 +353,10 @@ DEFAULT_SETTINGS = {
     "shortlist_auto_contact": "1",     # owner 28 Nov 2026: HR's Shortlist button asks for CTC etc. on WhatsApp + email
     "shortlist_mail_route": "infotech",  # infotech = Power Automate "MITRA panel mail" flow (mobilyinfotech.in) | default
     "candidate_portal_on": "1",        # owner 29 Nov 2026: candidate portal sign-in sent when HR shortlists (email + WhatsApp after YES)
+    "zoho_push_candidates": "0",       # owner 30 Nov 2026: MITRA candidates (careers / vendor / upload) -> Zoho with resume
+    "zoho_push_jobs": "1",             # MITRA jobs -> Zoho job openings (when Zoho is connected)
+    "zoho_pull_status": "1",           # Zoho decisions (rejected / on hold / hired) -> MITRA stage
+    "zoho_redirect_uri": "http://localhost:8001/zoho/callback",
     "remote_access_on": "0",           # owner 29 Nov 2026: pages through the tunnel (Cloudflare) after sign-in; OFF by default
     "remote_access_url": "",           # the tunnel address people use, e.g. https://mitra.example.com
     "vendor_token": "",                # vendor portal secret (blank = same as the careers secret)
